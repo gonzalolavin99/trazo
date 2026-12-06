@@ -6,9 +6,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
-    "start": "node --env-file-if-exists=.env --import tsx src/main.ts",
+    "start": "node --enable-source-maps dist/main.js",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate-cli.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "esbuild src/main.ts src/db/migrate-cli.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist --sourcemap --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
@@ -25,6 +26,7 @@
     "@trazo/sim": "workspace:*",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "fast-check": "^4.11.0"
   }
 }

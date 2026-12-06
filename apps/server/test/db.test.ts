@@ -8,7 +8,7 @@ afterAll(() => t.drop());
 
 describe('migrations', () => {
   it('apply from an empty database and are idempotent', async () => {
-    expect(await migrateToLatest(t.db)).toEqual(['0001_init']);
+    expect(await migrateToLatest(t.db)).toEqual(['0001_init', '0002_row_level_security']);
     expect(await migrateToLatest(t.db)).toEqual([]);
     const { rows } = await sql<{ table_name: string }>`
       select table_name from information_schema.tables
@@ -16,6 +16,11 @@ describe('migrations', () => {
       t.db,
     );
     expect(rows.map((r) => r.table_name)).toEqual(['boards', 'ops', 'replicas', 'snapshots']);
+    const rls = await sql<{ relname: string; relrowsecurity: boolean }>`
+      select relname, relrowsecurity from pg_class
+      where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`.execute(t.db);
+    expect(rls.rows.every((r) => r.relrowsecurity)).toBe(true);
+    expect(rls.rows).toHaveLength(6);
   });
 
   it('reads int8 columns as numbers and enforces the op primary key', async () => {

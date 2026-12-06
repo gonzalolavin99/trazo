@@ -15,6 +15,8 @@ export interface AppDeps {
   readonly db: Db;
   readonly env: Pick<Env, 'ALLOWED_ORIGINS' | 'PUBLIC_WEB_URL'>;
   readonly logger?: FastifyServerOptions['logger'];
+  /** Trust X-Forwarded-* from the hosting proxy (client IPs for logs and limits). */
+  readonly trustProxy?: boolean;
 }
 
 const createBoardBody = z
@@ -36,7 +38,12 @@ function bearer(header: string | undefined): string | undefined {
   return match?.[1];
 }
 
-export async function buildApp({ db, env, logger = false }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({
+  db,
+  env,
+  logger = false,
+  trustProxy = false,
+}: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       logger === false
@@ -47,6 +54,7 @@ export async function buildApp({ db, env, logger = false }: AppDeps): Promise<Fa
             redact: ['req.headers.authorization', 'req.headers.cookie'],
           },
     bodyLimit: 16 * 1024,
+    trustProxy,
   });
 
   await app.register(cors, {

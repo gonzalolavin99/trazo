@@ -45,3 +45,17 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:coverage
       - run: pnpm build
+
+  docker:
+    name: Server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -f infra/server.Dockerfile -t trazo-server .
+      - name: Smoke test (refuses to boot without configuration)
+        run: |
+          out=$(docker run --rm trazo-server 2>&1 || true)
+          echo "$out"
+          grep -q "Invalid configuration" <<<"$out"

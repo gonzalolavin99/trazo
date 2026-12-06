@@ -1,11 +1,21 @@
 /** Server entry point. */
-import { createDb } from './db';
+import { createDb, migrateToLatest } from './db';
 import { loadEnv } from './env';
 import { createServer } from './server';
 
 const env = loadEnv();
-const db = createDb(env.DATABASE_URL);
-const { app } = await createServer({ db, env, logger: { level: env.LOG_LEVEL } });
+const db = createDb(env.DATABASE_URL, { ssl: env.DATABASE_SSL, caCert: env.DATABASE_CA_CERT });
+const { app } = await createServer({
+  db,
+  env,
+  logger: { level: env.LOG_LEVEL },
+  trustProxy: env.TRUST_PROXY,
+});
+
+if (env.MIGRATE_ON_BOOT) {
+  const applied = await migrateToLatest(db);
+  app.log.info({ applied }, 'migrations');
+}
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');

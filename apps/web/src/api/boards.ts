@@ -9,11 +9,18 @@ export interface CreatedBoard {
   readonly viewUrl: string;
 }
 
+/** Base URL of the API: same origin in development, the sync server in production. */
+export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(
+  /\/$/,
+  '',
+);
+
 export async function createBoard(
   title = '',
   fetchImpl: typeof fetch = fetch,
+  apiUrl = API_URL,
 ): Promise<CreatedBoard> {
-  const res = await fetchImpl('/api/boards', {
+  const res = await fetchImpl(`${apiUrl}/api/boards`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ title }),

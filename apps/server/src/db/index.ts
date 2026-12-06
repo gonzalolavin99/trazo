@@ -11,8 +11,26 @@ export type Db = Kysely<Database>;
 const types = new pg.TypeOverrides();
 types.setTypeParser(pg.types.builtins.INT8, Number);
 
-export function createDb(connectionString: string, options: { max?: number } = {}): Db {
-  const pool = new pg.Pool({ connectionString, max: options.max ?? 10, types });
+export interface DbOptions {
+  readonly max?: number;
+  readonly ssl?: 'off' | 'require' | 'verify';
+  /** CA certificate (PEM) for `ssl: 'verify'`; `\n` escapes are accepted. */
+  readonly caCert?: string | undefined;
+}
+
+export function createDb(connectionString: string, options: DbOptions = {}): Db {
+  const ssl =
+    options.ssl === 'verify'
+      ? { ca: options.caCert?.replace(/\\n/g, '\n'), rejectUnauthorized: true }
+      : options.ssl === 'require'
+        ? { rejectUnauthorized: false }
+        : undefined;
+  const pool = new pg.Pool({
+    connectionString,
+    max: options.max ?? 10,
+    types,
+    ...(ssl ? { ssl } : {}),
+  });
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 }
 

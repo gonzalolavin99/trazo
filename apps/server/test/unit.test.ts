@@ -13,6 +13,23 @@ describe('env', () => {
     expect(env.ALLOWED_ORIGINS).toEqual(['http://a.test', 'https://b.test']);
   });
 
+  it('parses TLS and boot flags', () => {
+    const env = loadEnv({
+      DATABASE_URL: 'postgres://u:p@h/db',
+      DATABASE_SSL: 'require',
+      MIGRATE_ON_BOOT: 'true',
+      TRUST_PROXY: 'true',
+    });
+    expect(env).toMatchObject({
+      DATABASE_SSL: 'require',
+      MIGRATE_ON_BOOT: true,
+      TRUST_PROXY: true,
+    });
+    expect(() => loadEnv({ DATABASE_URL: 'postgres://h/db', DATABASE_SSL: 'verify' })).toThrow(
+      /DATABASE_CA_CERT/,
+    );
+  });
+
   it('refuses to start with an invalid config, listing every problem', () => {
     expect(() => loadEnv({ DATABASE_URL: 'mysql://x', PORT: 'abc' })).toThrow(
       /DATABASE_URL[\s\S]*PORT/,

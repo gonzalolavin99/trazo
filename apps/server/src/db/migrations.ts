@@ -62,4 +62,24 @@ export const migrations: Record<string, Migration> = {
         .execute();
     },
   },
+
+  /**
+   * Hosted Postgres (e.g. Supabase) may expose the public schema through a REST
+   * API. Row level security with no policies denies that path entirely; the
+   * server's role owns the tables and is not affected.
+   */
+  '0002_row_level_security': {
+    async up(db: Kysely<unknown>) {
+      for (const table of [
+        'boards',
+        'ops',
+        'snapshots',
+        'replicas',
+        'kysely_migration',
+        'kysely_migration_lock',
+      ]) {
+        await sql`alter table ${sql.table(table)} enable row level security`.execute(db);
+      }
+    },
+  },
 };
