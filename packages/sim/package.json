@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@trazo/crdt": "workspace:*"
+    "@trazo/crdt": "workspace:*",
+    "fast-check": "^4.11.0"
   }
 }

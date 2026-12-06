@@ -55,6 +55,9 @@ importers:
       '@trazo/crdt':
         specifier: workspace:*
         version: link:../crdt
+      fast-check:
+        specifier: ^4.11.0
+        version: 4.11.0
 
 packages:
 

@@ -5,6 +5,7 @@
 export * from './clock';
 export * from './fractional-index';
 export * from './ids';
+export * from './random';
 export * from './vv';
 export * from './doc';
 export * from './ops';
