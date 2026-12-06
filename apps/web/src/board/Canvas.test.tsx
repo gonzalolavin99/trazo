@@ -47,4 +47,15 @@ describe('Canvas', () => {
     });
     expect(container.querySelector(`[data-shape-id="${rect}"]`)).toBeNull();
   });
+
+  it('renders lines with a wide invisible hit stroke', () => {
+    const { store } = seeded();
+    const line = store.doc.create('line', { x1: 0, y1: 0, x2: 30, y2: 40, stroke: '#000000' });
+    const { container } = render(<Canvas store={store} />);
+    const g = container.querySelector(`[data-shape-id="${line}"]`);
+    expect(g?.tagName).toBe('g');
+    const [visible, hit] = [...(g?.querySelectorAll('line') ?? [])];
+    expect(visible?.getAttribute('x2')).toBe('30');
+    expect(hit?.getAttribute('class')).toBe('hit');
+  });
 });

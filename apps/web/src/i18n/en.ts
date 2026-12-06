@@ -21,5 +21,7 @@ export const t = {
   },
   missingToken: 'This link is missing its access key. Open the full link you were given.',
   share: { edit: 'Copy edit link', view: 'Copy view link', copied: 'Copied' },
-  tools: { select: 'Select', rect: 'Rectangle', ellipse: 'Ellipse' },
+  toolbar: 'Tools',
+  tools: { select: 'Select', hand: 'Hand', rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line' },
+  zoomReset: 'Reset zoom to 100%',
 } as const;

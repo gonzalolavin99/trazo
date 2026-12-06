@@ -1,6 +1,7 @@
 import type { ShapeId } from '@trazo/crdt';
 import { memo } from 'react';
 import { geometryOf, styleOf } from './geometry';
+import { endpointsOf } from './transform';
 import type { BoardStore } from './store';
 import { useShape } from './store';
 
@@ -26,6 +27,25 @@ export const ShapeView = memo(function ShapeView({ store, id }: Props) {
   };
 
   switch (shape.type) {
+    case 'line':
+    case 'arrow': {
+      const [a, b] = endpointsOf(shape);
+      return (
+        <g data-shape-id={id} data-shape-type={shape.type} opacity={opacity}>
+          <line
+            x1={a.x}
+            y1={a.y}
+            x2={b.x}
+            y2={b.y}
+            stroke={stroke}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+          />
+          {/* Wider invisible stroke so thin lines are easy to pick. */}
+          <line className="hit" x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={12} />
+        </g>
+      );
+    }
     case 'ellipse':
       return <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} {...common} />;
     case 'rect':

@@ -93,3 +93,62 @@ button.primary:disabled {
   max-width: 30rem;
   text-align: center;
 }
+
+.canvas[data-cursor='crosshair'] {
+  cursor: crosshair;
+}
+
+.canvas[data-cursor='grab'] {
+  cursor: grab;
+}
+
+.canvas[data-cursor='grabbing'] {
+  cursor: grabbing;
+}
+
+.canvas .hit {
+  stroke: transparent;
+  fill: none;
+}
+
+.overlay .draft,
+.overlay .marquee,
+.overlay .selection-frame,
+.overlay .rotate-stem {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--color-accent);
+}
+
+.overlay .marquee {
+  fill: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.overlay .handle {
+  fill: var(--color-surface);
+  stroke: var(--color-accent);
+}
+
+.overlay .resize-n,
+.overlay .resize-s {
+  cursor: ns-resize;
+}
+
+.overlay .resize-e,
+.overlay .resize-w {
+  cursor: ew-resize;
+}
+
+.overlay .resize-nw,
+.overlay .resize-se {
+  cursor: nwse-resize;
+}
+
+.overlay .resize-ne,
+.overlay .resize-sw {
+  cursor: nesw-resize;
+}
+
+.overlay .rotate {
+  cursor: grab;
+}

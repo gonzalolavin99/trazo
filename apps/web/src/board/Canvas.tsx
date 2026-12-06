@@ -1,14 +1,12 @@
 import type { ReactNode } from 'react';
 import { t } from '../i18n/en';
+import type { Camera } from './camera';
+import { DEFAULT_CAMERA } from './camera';
 import { ShapeView } from './ShapeView';
 import type { BoardStore } from './store';
 import { useShapeOrder } from './store';
 
-export interface Camera {
-  readonly x: number;
-  readonly y: number;
-  readonly zoom: number;
-}
+export type { Camera } from './camera';
 
 interface Props {
   readonly store: BoardStore;
@@ -18,16 +16,27 @@ interface Props {
   readonly onPointerDown?: React.PointerEventHandler<SVGSVGElement>;
   readonly onPointerMove?: React.PointerEventHandler<SVGSVGElement>;
   readonly onPointerUp?: React.PointerEventHandler<SVGSVGElement>;
+  readonly onPointerCancel?: React.PointerEventHandler<SVGSVGElement>;
+  readonly svgRef?: React.Ref<SVGSVGElement>;
+  /** Drives the cursor (see app.css). */
+  readonly cursor?: string;
 }
 
-const DEFAULT_CAMERA: Camera = { x: 0, y: 0, zoom: 1 };
-
 /** The board: an SVG with every visible shape in paint order (PLAN §8.1). */
-export function Canvas({ store, camera = DEFAULT_CAMERA, children, ...handlers }: Props) {
+export function Canvas({
+  store,
+  camera = DEFAULT_CAMERA,
+  children,
+  svgRef,
+  cursor,
+  ...handlers
+}: Props) {
   const order = useShapeOrder(store);
   return (
     <svg
+      ref={svgRef}
       className="canvas"
+      data-cursor={cursor}
       role="application"
       aria-label={t.boardLabel}
       aria-roledescription="whiteboard"

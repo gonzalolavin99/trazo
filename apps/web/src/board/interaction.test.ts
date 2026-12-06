@@ -1,0 +1,162 @@
+import type { ChangeEvent } from '@trazo/crdt';
+import { Doc, seededRandom } from '@trazo/crdt';
+import { describe, expect, it } from 'vitest';
+import { Interaction } from './interaction';
+import { BoardStore } from './store';
+
+function setup(tool: 'select' | 'rect' = 'select') {
+  const doc = new Doc({ replicaId: 'a', random: seededRandom(1) });
+  const a = doc.create('rect', { x: 0, y: 0, w: 10, h: 10 });
+  const b = doc.create('rect', { x: 100, y: 0, w: 10, h: 10 });
+  const store = new BoardStore(doc);
+  const ui = new Interaction(store, { tool });
+  const events: ChangeEvent[] = [];
+  doc.onChange((e) => events.push(e));
+  return { doc, store, ui, a, b, events };
+}
+
+const canvas = { kind: 'canvas' } as const;
+
+describe('Interaction', () => {
+  it('draws a rectangle, then selects it and switches back to select', () => {
+    const { doc, ui, events } = setup('rect');
+    ui.down({ x: 10, y: 10 }, canvas);
+    ui.move({ x: 50, y: 30 });
+    expect(ui.getState().draft).toEqual({ tool: 'rect', box: { x: 10, y: 10, w: 40, h: 20 } });
+    ui.up({ x: 50, y: 30 });
+    const [created] = ui.getState().selection;
+    expect(created && doc.getShape(created)?.props).toMatchObject({ x: 10, y: 10, w: 40, h: 20 });
+    expect(ui.getState()).toMatchObject({ tool: 'select', draft: null, gesture: null });
+    expect(events).toHaveLength(1);
+  });
+
+  it('ignores tiny drags when drawing (a click is not a shape)', () => {
+    const { doc, ui } = setup('rect');
+    ui.down({ x: 10, y: 10 }, canvas);
+    ui.up({ x: 11, y: 11 });
+    expect(doc.shapeIds()).toHaveLength(2);
+  });
+
+  it('draws lines, snapping to 45° with shift', () => {
+    const { doc, ui } = setup();
+    ui.setTool('line');
+    ui.down({ x: 0, y: 0 }, canvas);
+    ui.up({ x: 10, y: 9 }, { shift: true });
+    const id = ui.getState().selection[0] ?? '';
+    const p = doc.getShape(id)?.props ?? {};
+    expect(doc.getShape(id)?.type).toBe('line');
+    expect(p.x2).toBeCloseTo(p.y2 as number);
+  });
+
+  it('moves the selection as a preview, then commits one transaction', () => {
+    const { doc, store, ui, a, events } = setup();
+    ui.down({ x: 5, y: 5 }, { kind: 'shape', id: a });
+    ui.move({ x: 25, y: 15 });
+    expect(store.getShape(a)?.props).toMatchObject({ x: 20, y: 10 });
+    expect(doc.getProp(a, 'x')).toBe(0); // nothing written yet
+    expect(events).toHaveLength(0);
+    ui.up({ x: 35, y: 25 });
+    expect(doc.getShape(a)?.props).toMatchObject({ x: 30, y: 20 });
+    expect(store.hasPreview).toBe(false);
+    expect(events).toHaveLength(1);
+    expect(new Set(events[0]?.ops.map((op) => op.tx)).size).toBe(1);
+  });
+
+  it('a click on a shape selects it without writing anything', () => {
+    const { ui, a, events } = setup();
+    ui.down({ x: 5, y: 5 }, { kind: 'shape', id: a });
+    ui.up({ x: 5, y: 5 });
+    expect(ui.getState().selection).toEqual([a]);
+    expect(ui.getState().frame).toEqual({ x: 0, y: 0, w: 10, h: 10, rotation: 0 });
+    expect(events).toHaveLength(0);
+  });
+
+  it('shift-click toggles; a click on the canvas clears', () => {
+    const { ui, a, b } = setup();
+    ui.down({ x: 0, y: 0 }, { kind: 'shape', id: a });
+    ui.up({ x: 0, y: 0 });
+    ui.down({ x: 0, y: 0 }, { kind: 'shape', id: b }, { shift: true });
+    expect(ui.getState().selection).toEqual([a, b]);
+    ui.down({ x: 0, y: 0 }, { kind: 'shape', id: a }, { shift: true });
+    expect(ui.getState().selection).toEqual([b]);
+    ui.down({ x: 500, y: 500 }, canvas);
+    ui.up({ x: 500, y: 500 });
+    expect(ui.getState().selection).toEqual([]);
+  });
+
+  it('marquee selects what it touches', () => {
+    const { ui, a, b } = setup();
+    ui.down({ x: -5, y: -5 }, canvas);
+    ui.move({ x: 50, y: 50 });
+    expect(ui.getState().marquee).toEqual({ x: -5, y: -5, w: 55, h: 55 });
+    expect(ui.getState().selection).toEqual([a]);
+    ui.up({ x: 105, y: 5 });
+    expect(ui.getState().selection).toEqual([a, b]);
+    expect(ui.getState().marquee).toBeNull();
+  });
+
+  it('resizes from a handle', () => {
+    const { doc, ui, a } = setup();
+    ui.select([a]);
+    ui.down({ x: 10, y: 10 }, { kind: 'handle', handle: 'se' });
+    ui.up({ x: 30, y: 20 });
+    expect(doc.getShape(a)?.props).toMatchObject({ x: 0, y: 0, w: 30, h: 20 });
+  });
+
+  it('rotates with the rotate handle, snapping with shift', () => {
+    const { doc, ui, a } = setup();
+    ui.select([a]);
+    ui.down({ x: 5, y: -20 }, { kind: 'handle', handle: 'rotate' });
+    ui.up({ x: 30, y: 4 }, { shift: true });
+    expect(doc.getProp(a, 'rotation')).toBe(90);
+  });
+
+  it('cancel drops the preview and writes nothing', () => {
+    const { doc, store, ui, a, events } = setup();
+    ui.down({ x: 0, y: 0 }, { kind: 'shape', id: a });
+    ui.move({ x: 50, y: 50 });
+    ui.cancel();
+    expect(store.getShape(a)?.props.x).toBe(0);
+    expect(doc.getProp(a, 'x')).toBe(0);
+    expect(events).toHaveLength(0);
+  });
+
+  it('deletes and nudges the selection, one transaction each', () => {
+    const { doc, ui, a, b, events } = setup();
+    ui.selectAll();
+    ui.nudge(0, 10);
+    expect(doc.getProp(b, 'y')).toBe(10);
+    ui.deleteSelection();
+    expect(doc.isVisible(a) || doc.isVisible(b)).toBe(false);
+    expect(ui.getState().selection).toEqual([]);
+    expect(events).toHaveLength(2);
+  });
+
+  it('view-only: selecting works, editing does not', () => {
+    const { doc, ui, a, events } = setup();
+    ui.setCanEdit(false);
+    ui.down({ x: 0, y: 0 }, { kind: 'shape', id: a });
+    ui.move({ x: 40, y: 40 });
+    ui.up({ x: 40, y: 40 });
+    ui.nudge(5, 5);
+    ui.deleteSelection();
+    ui.setTool('rect');
+    ui.down({ x: 0, y: 0 }, canvas);
+    ui.up({ x: 50, y: 50 });
+    expect(ui.getState().selection).toEqual([]);
+    expect(doc.isVisible(a)).toBe(true);
+    expect(events).toHaveLength(0);
+  });
+
+  it('follows remote edits and drops shapes deleted elsewhere from the selection', () => {
+    const { doc, ui, a, b } = setup();
+    const remote = new Doc({ replicaId: 'b', random: seededRandom(2) });
+    remote.applyRemote(doc.opsSince({}));
+    ui.select([a, b]);
+    remote.set(a, 'x', -50);
+    remote.delete(b);
+    doc.applyRemote(remote.opsSince(doc.vv));
+    expect(ui.getState().selection).toEqual([a]);
+    expect(ui.getState().frame?.x).toBe(-50);
+  });
+});

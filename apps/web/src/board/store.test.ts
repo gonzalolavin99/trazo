@@ -74,4 +74,23 @@ describe('BoardStore', () => {
     store.doc.set(kept, 'x', 10);
     expect(shape).toHaveBeenCalledTimes(2); // single subscription after double attach
   });
+
+  it('draws the gesture preview over the doc and notifies only touched shapes', () => {
+    const store = new BoardStore(new Doc({ replicaId: 'a', random: seededRandom(1) }));
+    const a = store.doc.create('rect', { x: 0, y: 0 });
+    const b = store.doc.create('rect', { x: 5, y: 5 });
+    const onA = vi.fn();
+    const onB = vi.fn();
+    store.subscribeShape(a, onA);
+    store.subscribeShape(b, onB);
+    store.setPreview(new Map([[a, { x: 40 }]]));
+    expect(store.getShape(a)?.props).toEqual({ x: 40, y: 0 });
+    expect(store.doc.getProp(a, 'x')).toBe(0);
+    expect(store.hasPreview).toBe(true);
+    expect(onA).toHaveBeenCalledTimes(1);
+    expect(onB).not.toHaveBeenCalled();
+    store.setPreview(new Map());
+    expect(store.getShape(a)?.props.x).toBe(0);
+    expect(onA).toHaveBeenCalledTimes(2);
+  });
 });

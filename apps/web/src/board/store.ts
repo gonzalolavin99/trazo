@@ -17,6 +17,8 @@ export class BoardStore {
   #order: readonly ShapeId[];
   #meta: Readonly<Record<string, Json>>;
   #unsubscribe: (() => void) | undefined;
+  /** Transient prop overrides drawn during a gesture; committed as ops at its end. */
+  #preview: ReadonlyMap<ShapeId, Readonly<Record<string, Json>>> = new Map();
 
   constructor(doc: Doc) {
     this.doc = doc;
@@ -61,17 +63,42 @@ export class BoardStore {
   }
 
   getShape(id: ShapeId): ShapeState | undefined {
-    if (!this.#shapeCache.has(id)) this.#shapeCache.set(id, this.doc.getShape(id));
+    if (!this.#shapeCache.has(id)) {
+      const base = this.doc.getShape(id);
+      const override = this.#preview.get(id);
+      this.#shapeCache.set(
+        id,
+        base && override ? { ...base, props: { ...base.props, ...override } } : base,
+      );
+    }
     return this.#shapeCache.get(id);
   }
 
-  #onChange(event: ChangeEvent): void {
-    for (const id of event.shapes) {
+  /**
+   * Replaces the gesture preview (PLAN §8.1: drags render locally at frame
+   * rate and become ops once, at the end). Pass an empty map to clear it.
+   */
+  setPreview(next: ReadonlyMap<ShapeId, Readonly<Record<string, Json>>>): void {
+    const touched = new Set([...this.#preview.keys(), ...next.keys()]);
+    this.#preview = next;
+    this.#notifyShapes(touched);
+  }
+
+  get hasPreview(): boolean {
+    return this.#preview.size > 0;
+  }
+
+  #notifyShapes(ids: Iterable<ShapeId>): void {
+    for (const id of ids) {
       this.#shapeCache.delete(id);
       this.#shapeListeners.get(id)?.forEach((l) => {
         l();
       });
     }
+  }
+
+  #onChange(event: ChangeEvent): void {
+    this.#notifyShapes(event.shapes);
     if (event.shapes.size > 0 || event.ops.length === 0) {
       const order = this.#computeOrder();
       if (!sameIds(order, this.#order)) {
