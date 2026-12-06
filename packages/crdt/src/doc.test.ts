@@ -398,3 +398,44 @@ describe('Doc — snapshots', () => {
     expect(() => Doc.fromSnapshot(snap, { replicaId: 'a', random: () => 0 })).toThrow(/format/);
   });
 });
+
+describe('snapshots with retained ops', () => {
+  it('serves retained ops again and rejects gaps', () => {
+    const a = makeDoc('a');
+    const r = a.create('rect', {});
+    a.set(r, 'x', 1);
+    a.set(r, 'x', 2);
+    const ops = a.opsSince({});
+    const snapshot = a.snapshot();
+    const restored = Doc.fromSnapshot(
+      snapshot,
+      { replicaId: 'a', random: seededRandom(1) },
+      ops.slice(1),
+    );
+    expect(restored.opsSince({ a: 1 })).toEqual(ops.slice(1));
+    expect(() => restored.opsSince({})).toThrow(TooFarBehindError);
+    const opts = { replicaId: 'a', random: seededRandom(1) };
+    expect(() => Doc.fromSnapshot(snapshot, opts, [ops[0] as Op, ops[2] as Op])).toThrow(
+      /contiguous/,
+    );
+    expect(() => Doc.fromSnapshot(snapshot, opts, ops.slice(0, 2))).toThrow(/end at counter 3/);
+  });
+
+  it('refuses local edits while own restored ops wait for dependencies', () => {
+    const b = makeDoc('b');
+    const shape = b.create('rect', {});
+    const a = makeDoc('a');
+    syncInto(b, a);
+    a.set(shape, 'x', 1);
+    const outbox = a.opsSince({}).filter((op) => op.id.r === 'a');
+    // A fresh replica of 'a' that lost b's create (e.g. a crash before the snapshot).
+    const restored = makeDoc('a');
+    restored.applyRemote(outbox);
+    expect(restored.bufferedOwn).toBe(1);
+    expect(() => restored.create('rect', {})).toThrow(/sync before editing/);
+    restored.applyRemote(b.opsSince({}));
+    expect(restored.bufferedOwn).toBe(0);
+    restored.create('rect', {});
+    expect(restored.vv.a).toBe(2);
+  });
+});

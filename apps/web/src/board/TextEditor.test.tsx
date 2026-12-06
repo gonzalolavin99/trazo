@@ -52,6 +52,16 @@ describe('TextEditor', () => {
     expect(textarea.selectionStart).toBe(8);
   });
 
+  it('never rewinds fast typing with a stale render', () => {
+    const { doc, id, textarea } = setup('');
+    // Several keystrokes land before React re-renders with the first one.
+    act(() => {
+      for (const value of ['w', 'wr', 'wri', 'writ', 'write']) type(textarea, value);
+    });
+    expect(textarea.value).toBe('write');
+    expect(doc.getText(id)).toBe('write');
+  });
+
   it('waits for IME composition to end before writing', () => {
     const { doc, id, textarea } = setup('');
     fireEvent.compositionStart(textarea);

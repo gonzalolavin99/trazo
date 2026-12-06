@@ -1,7 +1,7 @@
 # trazo — Build Plan
 
 > Single source of truth for building `trazo`, a real-time collaborative whiteboard with its own CRDT engine. Every backlog task (§13) references a section of this file.
-> Status: **in progress** — done: TZ-01…17 (TZ-17 core), TZ-20, TZ-22, TZ-29, TZ-30, TZ-31 locally. TZ-32: config and Vercel web deployed; the sync server waits for the Supabase + Render setup (docs/RUNBOOK.md). Revision history in §0.
+> Status: **in progress** — done: TZ-01…17 (TZ-17 core), TZ-18, TZ-20, TZ-22, TZ-29, TZ-30, TZ-31 locally. TZ-32: config and Vercel web deployed; the sync server waits for the Supabase + Render setup (docs/RUNBOOK.md). Revision history in §0.
 
 ---
 
@@ -274,6 +274,7 @@ State: the CRDT `Doc` lives outside React; a small store subscribes to `onChange
 - Connection indicator: `online` / `syncing (N pending)` / `offline`.
 - (r2) **Replica identity per tab.** A tab acquires a replica id from a per-board pool stored in IndexedDB using the **Web Locks API** (`navigator.locks`, one lock per id); the id and its counter are reused across reloads, so the version vector does not grow with every page load. Two tabs of the same board get two ids. Fallback without Web Locks: fresh id per load.
 - (r2) The outbox is written in the **same IndexedDB transaction** as the local snapshot update, so a crash can never persist one without the other.
+- (r3, TZ-18) Implemented as a **write-ahead outbox**: every local op is appended at once; the snapshot is saved about a second after changes and when the page is hidden; the same transaction that saves a snapshot drops the outbox ops that are both in it and acknowledged by the server. So snapshot + outbox always cover every counter the replica used, and a reload never reuses one. Own outbox ops that depend on remote ops missing from the snapshot (a crash in that window) wait in the causal buffer, and editing stays disabled (`Doc.bufferedOwn`) until the server delivers them. A corrupt offline copy is set aside for a fresh replica id.
 - Service Worker to load the app shell offline (TZ-36).
 
 ### 8.3 Tools and interactions

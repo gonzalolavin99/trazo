@@ -47,13 +47,16 @@ export function TextEditor({ store, id, onDone }: Props) {
   // Remote edits: rewrite the textarea, keep the caret beside the same chars.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || composing.current || el.value === text) return;
-    el.value = text;
+    // Compare with the doc, not with the rendered `text`: renders lag behind fast
+    // typing, and every local keystroke is already in the doc when we get here.
+    const current = store.doc.getText(id);
+    if (!el || composing.current || el.value === current) return;
+    el.value = current;
     const a = anchors.current;
     if (a) {
       el.setSelectionRange(
-        toUtf16(text, store.doc.textIndex(id, a.start)),
-        toUtf16(text, store.doc.textIndex(id, a.end)),
+        toUtf16(current, store.doc.textIndex(id, a.start)),
+        toUtf16(current, store.doc.textIndex(id, a.end)),
       );
     }
   }, [text, id, store]);

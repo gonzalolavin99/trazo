@@ -6,6 +6,7 @@ export const t = {
   creatingBoard: 'Creating…',
   createFailed: 'Could not create the board. Is the server running?',
   boardLabel: 'Whiteboard canvas',
+  loading: 'Opening the board…',
   status: {
     connecting: 'Connecting…',
     online: 'Online',

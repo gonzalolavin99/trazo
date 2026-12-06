@@ -1,4 +1,4 @@
-import { Doc, UndoManager } from '@trazo/crdt';
+import { UndoManager } from '@trazo/crdt';
 import {
   useCallback,
   useEffect,
@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { t } from '../i18n/en';
 import { loadIdentity, syncUrl } from '../sync/identity';
+import type { SyncStatus } from '../sync/client';
 import { useSync } from '../sync/useSync';
 import { resolveAccess } from './access';
 import type { Camera } from './camera';
@@ -21,6 +22,7 @@ import { TOOL_KEYS, commandFor, isTypingTarget } from './keymap';
 import { cryptoRandom, newReplicaId } from './replica';
 import { SelectionOverlay } from './SelectionOverlay';
 import { StatusBadge } from './StatusBadge';
+import type { BoardStore } from './store';
 import { TextEditor } from './TextEditor';
 import type { Handle } from './transform';
 import { aabb, boundsOf } from './transform';
@@ -44,10 +46,33 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
     boardId,
     token: access?.token,
     identity,
-    createDoc: () => new Doc({ replicaId: newReplicaId(), random: cryptoRandom }),
+    newReplicaId,
     random: cryptoRandom,
   });
+  if (!access) {
+    return (
+      <p className="board-message" role="alert">
+        {t.missingToken}
+      </p>
+    );
+  }
+  if (!store) {
+    return (
+      <p className="board-message" role="status">
+        {t.loading}
+      </p>
+    );
+  }
+  return <BoardView store={store} status={status} role={access.role} />;
+}
 
+interface BoardViewProps {
+  readonly store: BoardStore;
+  readonly status: SyncStatus;
+  readonly role: 'edit' | 'view';
+}
+
+function BoardView({ store, status, role }: BoardViewProps) {
   const interaction = useMemo(() => new Interaction(store, { tool: 'rect' }), [store]);
   useEffect(() => {
     interaction.attach();
@@ -99,7 +124,12 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
     cameraRef.current = camera;
   }, [camera]);
 
-  const canEdit = access?.role === 'edit' && status.kind !== 'error';
+  // Own ops restored from the outbox may wait for the server first (Doc.bufferedOwn).
+  const waiting = useSyncExternalStore(
+    (l) => store.doc.onChange(l),
+    () => store.doc.bufferedOwn > 0,
+  );
+  const canEdit = role === 'edit' && status.kind !== 'error' && !waiting;
   useEffect(() => {
     interaction.setCanEdit(canEdit);
   }, [interaction, canEdit]);
@@ -203,14 +233,6 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [interaction, store, canEdit, runHistory]);
-
-  if (!access) {
-    return (
-      <p className="board-message" role="alert">
-        {t.missingToken}
-      </p>
-    );
-  }
 
   const panning = ui.tool === 'hand' || spaceHeld;
   const mods = (e: React.PointerEvent) => ({ shift: e.shiftKey, alt: e.altKey });

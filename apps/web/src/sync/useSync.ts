@@ -1,6 +1,16 @@
+/**
+ * Owns one board session: replica lease, offline copy, doc, React store and
+ * sync client (docs/PLAN.md §8.2). Opens from IndexedDB first, then syncs.
+ */
 import type { Doc } from '@trazo/crdt';
 import { useEffect, useState } from 'react';
 import { BoardStore } from '../board/store';
+import { Persistence } from '../offline/persistence';
+import type { Lease } from '../offline/replicaPool';
+import { acquireReplica } from '../offline/replicaPool';
+import { restoreDoc } from '../offline/restore';
+import type { Stored } from '../offline/storage';
+import { OfflineStorage } from '../offline/storage';
 import type { SyncStatus } from './client';
 import { SyncClient } from './client';
 import type { Identity } from './identity';
@@ -10,33 +20,108 @@ interface Params {
   readonly boardId: string;
   readonly token: string | undefined;
   readonly identity: Identity;
-  readonly createDoc: () => Doc;
+  readonly newReplicaId: () => string;
   readonly random: () => number;
 }
 
-/** Owns the doc, its React store and the sync client for one board. */
-export function useSync({ url, boardId, token, identity, createDoc, random }: Params) {
-  const [store, setStore] = useState(() => new BoardStore(createDoc()));
+const EMPTY: Stored = { snapshot: undefined, outbox: [] };
+
+async function openStorage(): Promise<OfflineStorage | undefined> {
+  try {
+    return await OfflineStorage.open();
+  } catch (error) {
+    console.warn('Offline storage unavailable; this board lives in memory only.', error);
+    return undefined;
+  }
+}
+
+/** Restores the replica's offline copy; a corrupt one is set aside for a fresh replica. */
+async function openDoc(
+  storage: OfflineStorage | undefined,
+  boardId: string,
+  lease: Lease,
+  newReplicaId: () => string,
+  random: () => number,
+): Promise<Doc> {
+  const stored = storage ? await storage.load(boardId, lease.replicaId) : EMPTY;
+  try {
+    return restoreDoc(stored, lease.replicaId, random);
+  } catch (error) {
+    console.error('Could not restore the offline copy of this board.', error);
+    return restoreDoc(EMPTY, newReplicaId(), random);
+  }
+}
+
+export function useSync({ url, boardId, token, identity, newReplicaId, random }: Params) {
+  const [store, setStore] = useState<BoardStore | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ kind: 'connecting', pending: 0 });
 
   useEffect(() => {
     if (token === undefined) return;
-    const client = new SyncClient({ url, boardId, token, ...identity, doc: store.doc, random });
-    const offStatus = client.onStatus(setStatus);
-    const offDoc = client.onDoc((doc) => {
+    // An object, so TypeScript does not narrow it across the awaits below.
+    const effect = { cancelled: false };
+    let teardown: (() => void) | undefined;
+
+    void (async () => {
+      const storage = await openStorage();
+      const lease = await acquireReplica(
+        boardId,
+        storage,
+        typeof navigator !== 'undefined' ? navigator.locks : undefined,
+        newReplicaId,
+      );
+      const doc = await openDoc(storage, boardId, lease, newReplicaId, random);
+      if (effect.cancelled) {
+        lease.release();
+        storage?.close();
+        return;
+      }
+      const client = new SyncClient({ url, boardId, token, ...identity, doc, random });
+      const persistence = storage
+        ? new Persistence(storage, boardId, client, {
+            onError: (error) => {
+              console.warn('Could not save this board offline.', error);
+            },
+          })
+        : undefined;
+      const save = () => {
+        void persistence?.save();
+      };
+      const saveIfHidden = () => {
+        if (document.visibilityState === 'hidden') save();
+      };
+      const offStatus = client.onStatus(setStatus);
+      const offDoc = client.onDoc((next) => {
+        setStore(new BoardStore(next));
+      });
+      document.addEventListener('visibilitychange', saveIfHidden);
+      window.addEventListener('pagehide', save);
+      persistence?.start();
+      client.start();
       setStore(new BoardStore(doc));
-    });
-    client.start();
+      teardown = () => {
+        document.removeEventListener('visibilitychange', saveIfHidden);
+        window.removeEventListener('pagehide', save);
+        offStatus();
+        offDoc();
+        client.stop();
+        persistence?.stop();
+        void (persistence?.save() ?? Promise.resolve()).finally(() => {
+          lease.release();
+          storage?.close();
+        });
+      };
+    })();
+
     return () => {
-      offStatus();
-      offDoc();
-      client.stop();
+      effect.cancelled = true;
+      teardown?.();
+      setStore(null);
     };
-    // The client follows doc replacements itself; re-running on `store` would reconnect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, boardId, token, identity, random]);
+  }, [url, boardId, token, identity, newReplicaId, random]);
 
   useEffect(() => {
+    if (!store) return;
     store.attach();
     return () => {
       store.dispose();

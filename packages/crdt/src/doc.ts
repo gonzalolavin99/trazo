@@ -195,6 +195,15 @@ export class Doc {
     return this.#pendingCount;
   }
 
+  /**
+   * This replica's own ops waiting for dependencies (only after restoring an
+   * offline outbox). While non-zero, local edits would reuse their counters:
+   * callers must not edit until they are applied.
+   */
+  get bufferedOwn(): number {
+    return this.#pending.get(this.replicaId)?.size ?? 0;
+  }
+
   /** Whether the shape exists (it may be deleted). */
   hasShape(id: ShapeId): boolean {
     return this.#shapes.has(id);
@@ -426,6 +435,9 @@ export class Doc {
   }
 
   #local(payload: OpPayload): Op {
+    if (this.bufferedOwn > 0) {
+      throw new Error('Own ops are still waiting for their dependencies; sync before editing');
+    }
     const id: OpId = { r: this.replicaId, c: vvGet(this.#vv, this.replicaId) + 1 };
     const lamport = this.#clock.tick();
     const tx = this.#tx;
@@ -689,15 +701,38 @@ export class Doc {
 
   /**
    * Rebuilds a replica from a snapshot. Ops older than the snapshot are not in
-   * its log: `opsSince` for them throws {@link TooFarBehindError}.
+   * its log: `opsSince` for them throws {@link TooFarBehindError}, except
+   * `retained` ones: ops already reflected in the snapshot that must still be
+   * served (an offline outbox, PLAN §8.2). Per replica they must be the
+   * contiguous run of counters ending at the snapshot's version vector.
    */
-  static fromSnapshot(snapshot: DocSnapshot, options: DocOptions): Doc {
+  static fromSnapshot(
+    snapshot: DocSnapshot,
+    options: DocOptions,
+    retained: readonly Op[] = [],
+  ): Doc {
     const format: unknown = snapshot.format; // snapshots come from storage: check at runtime
     if (format !== 1) throw new Error(`Unsupported snapshot format: ${JSON.stringify(format)}`);
     const doc = new Doc(options);
     doc.#vv = snapshot.vv;
     if (snapshot.lamport > 0) doc.#clock.observe(snapshot.lamport);
     for (const [r, c] of Object.entries(snapshot.vv)) doc.#log.set(r, { base: c + 1, ops: [] });
+    const byReplica = new Map<ReplicaId, Op[]>();
+    for (const op of retained) {
+      const list = byReplica.get(op.id.r);
+      if (list) list.push(op);
+      else byReplica.set(op.id.r, [op]);
+    }
+    for (const [r, ops] of byReplica) {
+      ops.sort((a, b) => a.id.c - b.id.c);
+      const top = vvGet(snapshot.vv, r);
+      const first = ops[0] as Op;
+      const contiguous = ops.every((op, i) => op.id.c === first.id.c + i);
+      if (!contiguous || first.id.c + ops.length - 1 !== top) {
+        throw new Error(`Retained ops of ${r} must be contiguous and end at counter ${top}`);
+      }
+      doc.#log.set(r, { base: first.id.c, ops });
+    }
     for (const [key, value, lamport, r] of snapshot.meta)
       doc.#meta.set(key, { value, ts: { lamport, r } });
     for (const s of snapshot.shapes) {

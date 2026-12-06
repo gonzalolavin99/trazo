@@ -13,6 +13,7 @@
   "dependencies": {
     "@trazo/crdt": "workspace:*",
     "@trazo/protocol": "workspace:*",
+    "idb": "^8.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -21,6 +22,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "vite": "^8.4.1"
   }
