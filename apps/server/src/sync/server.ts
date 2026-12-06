@@ -7,7 +7,7 @@
  */
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { Op } from '@trazo/crdt';
+import type { DocSnapshot, Op } from '@trazo/crdt';
 import { TooFarBehindError } from '@trazo/crdt';
 import type { ClientMessage, ErrorCode, HelloMessage, ServerMessage } from '@trazo/protocol';
 import {
@@ -40,6 +40,8 @@ export interface SyncOptions {
   readonly heartbeatMs?: number;
   /** How long an empty room stays in memory. */
   readonly roomIdleMs?: number;
+  /** Ops between two snapshots of a board. */
+  readonly snapshotEvery?: number;
   readonly now?: () => number;
 }
 
@@ -78,6 +80,7 @@ export class SyncServer {
       helloTimeoutMs: 10_000,
       heartbeatMs: HEARTBEAT_MS,
       roomIdleMs: 60_000,
+      snapshotEvery: 1000,
       now: Date.now,
       ...options,
       allowedOrigins: new Set(options.allowedOrigins),
@@ -223,13 +226,15 @@ export class SyncServer {
 
     await room.run(() => {
       room.members.add(conn);
-      let missing: Op[];
+      // Ops older than the room's snapshot are not in memory: such clients get
+      // the snapshot instead and rebase their unsent ops on it (PROTOCOL.md).
+      let missing: Op[] = [];
+      let snapshot: DocSnapshot | undefined;
       try {
         missing = room.doc.opsSince(hello.vv);
       } catch (error) {
         if (!(error instanceof TooFarBehindError)) throw error;
-        missing = [];
-        // Snapshots are served from TZ-14 on; until then every op stays in the log.
+        snapshot = room.doc.snapshot();
       }
       this.#send(conn, {
         type: 'welcome',
@@ -237,6 +242,7 @@ export class SyncServer {
         vv: room.doc.vv,
         role: auth.role,
         serverTime: this.#opts.now(),
+        ...(snapshot ? { snapshot } : {}),
       });
       for (let i = 0; i < missing.length; i += LIMITS.maxOpsPerMessage) {
         this.#send(conn, { type: 'ops', ops: missing.slice(i, i + LIMITS.maxOpsPerMessage) });
@@ -308,7 +314,9 @@ export class SyncServer {
     }
     let room = this.#rooms.get(boardId);
     if (!room) {
-      room = Room.load<Connection>(this.#opts.db, boardId);
+      room = Room.load<Connection>(this.#opts.db, boardId, {
+        snapshotEvery: this.#opts.snapshotEvery,
+      });
       this.#rooms.set(boardId, room);
       room.catch(() => this.#rooms.delete(boardId));
     }

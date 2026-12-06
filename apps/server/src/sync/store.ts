@@ -1,15 +1,20 @@
 /** Op and replica persistence (docs/PLAN.md §7.2). */
-import type { Op, VersionVector } from '@trazo/crdt';
+import type { DocSnapshot, Op, VersionVector } from '@trazo/crdt';
 import { vvMerge } from '@trazo/crdt';
 import { sql } from 'kysely';
 import type { Db } from '../db';
 
-/** All persisted ops of a board, in causal (Lamport) order. */
-export async function loadOps(db: Db, boardId: string): Promise<Op[]> {
+/** Persisted ops of a board not covered by `after`, in causal (Lamport) order. */
+export async function loadOps(db: Db, boardId: string, after: VersionVector = {}): Promise<Op[]> {
   const rows = await db
     .selectFrom('ops')
     .select('payload')
     .where('board_id', '=', boardId)
+    .where(
+      'counter',
+      '>',
+      sql<number>`coalesce((${JSON.stringify(after)}::jsonb ->> replica)::bigint, 0)`,
+    )
     .orderBy('lamport')
     .orderBy('replica')
     .orderBy('counter')
@@ -69,4 +74,26 @@ export async function recordAck(
       )
       .execute();
   });
+}
+
+/** Latest snapshot of a board, if any (PLAN §7.2). */
+export async function loadLatestSnapshot(
+  db: Db,
+  boardId: string,
+): Promise<DocSnapshot | undefined> {
+  const row = await db
+    .selectFrom('snapshots')
+    .select('state')
+    .where('board_id', '=', boardId)
+    .orderBy('version', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  return row?.state as DocSnapshot | undefined;
+}
+
+export async function saveSnapshot(db: Db, boardId: string, snapshot: DocSnapshot): Promise<void> {
+  await db
+    .insertInto('snapshots')
+    .values({ board_id: boardId, vv: JSON.stringify(snapshot.vv), state: JSON.stringify(snapshot) })
+    .execute();
 }

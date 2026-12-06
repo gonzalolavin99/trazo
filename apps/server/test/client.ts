@@ -7,7 +7,7 @@ import { WebSocket } from 'ws';
 type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
 export class TestClient {
-  readonly doc: Doc;
+  doc: Doc;
   readonly received: ServerMessage[] = [];
   #waiters: { test: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
   closed: Promise<{ code: number; reason: string }>;
@@ -22,6 +22,12 @@ export class TestClient {
       if (!decoded.ok) throw new Error(`Server sent an invalid message: ${decoded.error}`);
       const message = decoded.message;
       this.received.push(message);
+      if (message.type === 'welcome' && message.snapshot) {
+        // Rebase local ops the server does not have on top of the snapshot.
+        const local = this.doc.opsSince(message.vv).filter((op) => op.id.r === replicaId);
+        this.doc = Doc.fromSnapshot(message.snapshot, { replicaId, random: seededRandom(1) });
+        this.doc.applyRemote(local);
+      }
       if (message.type === 'ops') this.doc.applyRemote(message.ops);
       const i = this.#waiters.findIndex((w) => w.test(message));
       if (i >= 0) this.#waiters.splice(i, 1)[0]?.resolve(message);

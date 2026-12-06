@@ -5,12 +5,12 @@
  */
 import { randomInt } from 'node:crypto';
 import type { Op } from '@trazo/crdt';
-import { Doc, opIdKey, vvGet } from '@trazo/crdt';
+import { Doc, opIdKey, vvGet, vvSize } from '@trazo/crdt';
 import type { ErrorCode } from '@trazo/protocol';
 import { LIMITS } from '@trazo/protocol';
 import type { Db } from '../db';
 import { canonicalJson } from './canonical';
-import { insertOps, loadOps } from './store';
+import { insertOps, loadLatestSnapshot, loadOps, saveSnapshot } from './store';
 
 export const SERVER_REPLICA_ID = 'server';
 
@@ -29,20 +29,35 @@ export class Room<M extends Member = Member> {
   readonly members = new Set<M>();
   #queue: Promise<unknown> = Promise.resolve();
 
+  /** Size of the version vector at the last snapshot. */
+  #snapshotSize: number;
+
   private constructor(
     readonly boardId: string,
     readonly doc: Doc,
-  ) {}
+    readonly snapshotEvery: number,
+  ) {
+    this.#snapshotSize = vvSize(doc.vv);
+  }
 
-  /** Loads a board by replaying its persisted ops. */
-  static async load<M extends Member>(db: Db, boardId: string): Promise<Room<M>> {
-    const doc = new Doc({
+  /**
+   * Loads a board: latest snapshot (if any) plus the ops after it (PLAN §7.2).
+   * A snapshot is taken every `snapshotEvery` applied ops.
+   */
+  static async load<M extends Member>(
+    db: Db,
+    boardId: string,
+    options: { snapshotEvery?: number } = {},
+  ): Promise<Room<M>> {
+    const docOptions = {
       replicaId: SERVER_REPLICA_ID,
       random: cryptoRandom,
       maxBuffered: Number.MAX_SAFE_INTEGER,
-    });
-    doc.applyRemote(await loadOps(db, boardId));
-    return new Room<M>(boardId, doc);
+    };
+    const snapshot = await loadLatestSnapshot(db, boardId);
+    const doc = snapshot ? Doc.fromSnapshot(snapshot, docOptions) : new Doc(docOptions);
+    doc.applyRemote(await loadOps(db, boardId, doc.vv));
+    return new Room<M>(boardId, doc, options.snapshotEvery ?? 1000);
   }
 
   /** Runs `task` after every previously queued task; errors don't block the queue. */
@@ -108,5 +123,12 @@ export class Room<M extends Member = Member> {
       // Validation guarantees readiness; anything else is a bug worth crashing loudly on.
       throw new Error(`Invariant violated: ${result.buffered} ops buffered on the server`);
     }
+    if (vvSize(this.doc.vv) - this.#snapshotSize >= this.snapshotEvery) await this.snapshot(db);
+  }
+
+  /** Persists a snapshot of the current state. Call inside `run`. */
+  async snapshot(db: Db): Promise<void> {
+    await saveSnapshot(db, this.boardId, this.doc.snapshot());
+    this.#snapshotSize = vvSize(this.doc.vv);
   }
 }
