@@ -103,8 +103,7 @@ interface OpBase {
 
 type Op =
   | (OpBase & {
-      kind: 'create';
-      shape: ShapeId;
+      kind: 'create'; // (r2) no `shape` field: the shape id is opIdKey(id)
       type: ShapeType;
       props: Record<string, Json>;
       z: string;
@@ -185,7 +184,7 @@ doc.transact(() => { doc.create(...); doc.set(...) });   // groups ops (tx id, o
 doc.applyRemote(ops): ApplyResult                         // {applied, buffered, duplicates}
 doc.opsSince(vv): Op[]                                    // in per-replica counter order
 doc.vv(): VersionVector
-doc.snapshot(): Uint8Array; Doc.fromSnapshot(bytes, opts)
+doc.snapshot(): DocSnapshot; Doc.fromSnapshot(snapshot, opts)   // plain JSON object; encoding is the caller's job
 doc.materialize(): BoardState; doc.onChange(cb): Unsubscribe
 ```
 

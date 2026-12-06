@@ -1,0 +1,68 @@
+# Merge rules
+
+Every field of a board has exactly one merge rule. Each rule has an id (`MR-xx`); the intention tests in `packages/crdt/src/*.test.ts` start with that id, so `grep MR-05` finds the rule, the code and its tests.
+
+Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport first, replica id by code unit order as tie-break). This is a total order: two different ops never have the same timestamp, because one replica never issues two ops with the same Lamport value.
+
+## MR-01 — Op identity, per-replica contiguity and duplicates
+
+- An op id is `(replica, counter)`; counters start at 1 and increase by 1 per op.
+- A replica's ops are applied **in counter order**: op `(r, c)` is applied only when op `(r, c-1)` has been applied.
+  - `c ≤ vv[r]` → duplicate, ignored.
+  - `c > vv[r] + 1` → buffered until the gap is filled.
+- Consequence: the version vector alone identifies what a replica has; re-delivery is always safe.
+
+## MR-02 — Lamport clock
+
+- Local op: `lamport = clock + 1`.
+- Applying a remote op: `clock = max(clock, op.lamport)`.
+- So an op always has a greater timestamp than every op its author had applied when creating it (causality is respected by LWW).
+
+## MR-03 — Last-writer-wins properties
+
+- Each `(shape, key)` is a register `{ value, ts }`. A write replaces it iff `ts(op) > register.ts`.
+- `setMany` is one op writing several registers; each key is compared independently (a `setMany` can win `x` and lose `y`).
+- A shape's initial props are written by its `create` op with the create's timestamp.
+
+## MR-04 — Create and causal dependencies
+
+- The id of a shape is the key of the op that created it: `"<counter>@<replica>"`. Two creates can never collide.
+- `set`, `setMany`, `delete` and `restore` depend on the shape's `create`. If it has not arrived, the op (and, by MR-01, every later op of the same replica) is buffered until it does.
+- The buffer is bounded (default 10 000 ops). Overflow raises `BufferOverflowError` and the replica must resync from a snapshot.
+
+## MR-05 — Delete and restore (visibility)
+
+- Visibility is an LWW register: `create` writes `true`, `delete` writes `false`, `restore` writes `true`, each with its op's timestamp.
+- Property writes on a deleted shape are still merged, so a later `restore` shows the latest values.
+- **Edit vs. concurrent delete:** the delete hides the shape (if its timestamp is greater than the last create/restore); the concurrent edit is kept and becomes visible again on restore. The UI shows "X deleted a shape you were editing".
+- **Delete vs. concurrent restore:** the one with the greater timestamp wins.
+
+## MR-06 — Z-order
+
+- `z` is an LWW property holding a fractional index key (base 62). New shapes go on top (`keyBetween(topmost, null)` + jitter).
+- "Bring forward/backward" writes a new `z` between the neighbours' keys.
+- Keys carry a 3-digit random suffix (injected RNG) so concurrent inserts at the same spot almost never get equal keys; equal keys still paint deterministically (MR-09).
+- Keys grow logarithmically when inserting at the front or back, and by ~1 char every 6 inserts when always inserting between the same two neighbours. If that ever matters, a rebalance (rewriting `z` of a range of shapes with evenly spread keys via `keysBetween`) is an ordinary sequence of LWW writes; no special merge rule is needed.
+
+## MR-07 — Board meta
+
+- `meta` (title, background, grid…) is a map of LWW registers, same rule as MR-03.
+
+## MR-08 — Unknown op kinds
+
+- An op whose `kind` this version does not know is applied as a no-op: it advances the version vector (so sync keeps working) but changes nothing. The protocol version handshake (`UPGRADE_REQUIRED`, PLAN §6) keeps that window short.
+
+## MR-09 — Materialization
+
+- `materialize()` returns visible shapes sorted by `(z, shapeId)` (code unit order), each with props sorted by key, and `meta` sorted by key. The output depends only on the set of applied ops, never on their delivery order.
+- Keys from the network (including `__proto__`) are stored as plain data.
+
+## Planned rules
+
+| Id    | Topic                                         | Task  |
+| ----- | --------------------------------------------- | ----- |
+| MR-10 | Text: RGA insert/delete, interleaving anomaly | TZ-08 |
+| MR-11 | Arrow bindings and fallback endpoints         | TZ-09 |
+| MR-12 | Frames (no nesting in v1)                     | TZ-09 |
+| MR-13 | Undo/redo: inverse ops, own changes only      | TZ-10 |
+| MR-14 | Tombstone GC and purged ids                   | TZ-24 |
