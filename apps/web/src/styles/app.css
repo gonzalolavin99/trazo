@@ -152,3 +152,24 @@ button.primary:disabled {
 .overlay .rotate {
   cursor: grab;
 }
+
+.notice {
+  position: fixed;
+  bottom: var(--space-4);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 32rem;
+  pointer-events: none;
+}
+
+.notice:not(:empty) {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: var(--font-size-sm);
+}
+
+.board-bar button:disabled {
+  opacity: 0.5;
+}

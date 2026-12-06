@@ -40,14 +40,25 @@ export class UndoManager {
    */
   readonly #renamed = new Map<CharId, CharId>();
   readonly #listeners = new Set<() => void>();
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(doc: Doc, options: UndoOptions = {}) {
     this.#doc = doc;
     this.#maxSteps = options.maxSteps ?? 200;
-    this.#unsubscribe = doc.onChange((event) => {
+    this.attach();
+  }
+
+  /** (Re)starts recording; idempotent, pairs with {@link dispose} (React StrictMode). */
+  attach(): void {
+    this.#unsubscribe ??= this.#doc.onChange((event) => {
       this.#record(event);
     });
+  }
+
+  /** Stops recording. The stacks are kept, so `attach` resumes where it left off. */
+  dispose(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   get canUndo(): boolean {
@@ -82,11 +93,6 @@ export class UndoManager {
     this.#undo = [];
     this.#redo = [];
     this.#notify();
-  }
-
-  dispose(): void {
-    this.#unsubscribe();
-    this.#listeners.clear();
   }
 
   #record(event: ChangeEvent): void {

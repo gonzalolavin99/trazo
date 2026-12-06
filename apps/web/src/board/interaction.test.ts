@@ -148,6 +148,16 @@ describe('Interaction', () => {
     expect(events).toHaveLength(0);
   });
 
+  it('dispose then attach resumes following the doc (React StrictMode)', () => {
+    const { doc, ui, a } = setup();
+    ui.select([a]);
+    ui.dispose();
+    ui.attach();
+    ui.attach();
+    doc.set(a, 'x', 33);
+    expect(ui.getState().frame?.x).toBe(33);
+  });
+
   it('follows remote edits and drops shapes deleted elsewhere from the selection', () => {
     const { doc, ui, a, b } = setup();
     const remote = new Doc({ replicaId: 'b', random: seededRandom(2) });

@@ -24,6 +24,9 @@ describe('keymap', () => {
     expect(key('0', { ctrlKey: true })).toEqual({ kind: 'zoomReset' });
     expect(key('!', { shiftKey: true })).toEqual({ kind: 'zoomFit' });
     expect(key('x')).toBeNull();
+    expect(key('z', { ctrlKey: true })).toEqual({ kind: 'undo' });
+    expect(key('Z', { metaKey: true, shiftKey: true })).toEqual({ kind: 'redo' });
+    expect(key('y', { ctrlKey: true })).toEqual({ kind: 'redo' });
   });
 
   it('leaves text fields alone', () => {

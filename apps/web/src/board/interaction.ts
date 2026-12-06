@@ -82,20 +82,27 @@ export class Interaction {
   };
   #gesture: Gesture | null = null;
   #canEdit = true;
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(store: BoardStore, options: { tool?: Tool } = {}) {
     this.#store = store;
     if (options.tool) this.#state = { ...this.#state, tool: options.tool };
+    this.attach();
+  }
+
+  /** (Re)subscribes to the doc; idempotent, pairs with {@link dispose} (React StrictMode). */
+  attach(): void {
     // Remote edits move or delete selected shapes: keep the frame in step.
-    this.#unsubscribe = store.doc.onChange((event) => {
+    this.#unsubscribe ??= this.#store.doc.onChange((event) => {
       if (this.#state.selection.some((id) => event.shapes.has(id))) this.#refresh();
     });
+    this.#refresh();
   }
 
   dispose(): void {
-    this.#unsubscribe();
-    this.#store.setPreview(new Map());
+    this.cancel();
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   // Stable identities for useSyncExternalStore.

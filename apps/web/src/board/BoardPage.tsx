@@ -1,5 +1,13 @@
-import { Doc } from '@trazo/crdt';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Doc, UndoManager } from '@trazo/crdt';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { t } from '../i18n/en';
 import { loadIdentity, syncUrl } from '../sync/identity';
 import { useSync } from '../sync/useSync';
@@ -40,13 +48,45 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
   });
 
   const interaction = useMemo(() => new Interaction(store, { tool: 'rect' }), [store]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    interaction.attach();
+    return () => {
       interaction.dispose();
-    },
-    [interaction],
-  );
+    };
+  }, [interaction]);
   const ui = useSyncExternalStore(interaction.subscribe, interaction.getState);
+
+  const undo = useMemo(() => new UndoManager(store.doc), [store]);
+  useEffect(() => {
+    undo.attach();
+    return () => {
+      undo.dispose();
+    };
+  }, [undo]);
+  const history = useSyncExternalStore(
+    (l) => undo.onChange(l),
+    () => (undo.canUndo ? 1 : 0) + (undo.canRedo ? 2 : 0),
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (notice === null) return;
+    const timer = setTimeout(() => {
+      setNotice(null);
+    }, 4000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  const runHistory = useCallback(
+    (kind: 'undo' | 'redo') => {
+      if (!interaction.canEdit) return;
+      interaction.cancel();
+      const result = kind === 'undo' ? undo.undo() : undo.redo();
+      if (result.skipped > 0) setNotice(t.undoSkipped(result.skipped));
+    },
+    [interaction, undo],
+  );
 
   const [camera, setCamera] = useState<Camera>(DEFAULT_CAMERA);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -109,6 +149,10 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
         case 'delete':
           interaction.deleteSelection();
           break;
+        case 'undo':
+        case 'redo':
+          runHistory(command.kind);
+          break;
         case 'selectAll':
           interaction.selectAll();
           break;
@@ -153,7 +197,7 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [interaction, store, canEdit]);
+  }, [interaction, store, canEdit, runHistory]);
 
   if (!access) {
     return (
@@ -226,6 +270,28 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
             </button>
           ))}
         </div>
+        {canEdit && (
+          <div className="toolbar" role="group" aria-label={t.undo}>
+            <button
+              title={`${t.undo} (Ctrl+Z)`}
+              disabled={(history & 1) === 0}
+              onClick={() => {
+                runHistory('undo');
+              }}
+            >
+              {t.undo}
+            </button>
+            <button
+              title={`${t.redo} (Ctrl+Shift+Z)`}
+              disabled={(history & 2) === 0}
+              onClick={() => {
+                runHistory('redo');
+              }}
+            >
+              {t.redo}
+            </button>
+          </div>
+        )}
         {!canEdit && <span>{t.errors.READ_ONLY}</span>}
         <span className="spacer" />
         <button
@@ -241,6 +307,9 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
         </button>
         <StatusBadge status={status} />
       </header>
+      <div className="notice" role="status" aria-live="polite">
+        {notice}
+      </div>
       <Canvas
         store={store}
         camera={camera}

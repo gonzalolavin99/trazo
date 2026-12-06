@@ -9,7 +9,9 @@ export type Command =
   | { readonly kind: 'nudge'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'zoom'; readonly factor: number }
   | { readonly kind: 'zoomReset' }
-  | { readonly kind: 'zoomFit' };
+  | { readonly kind: 'zoomFit' }
+  | { readonly kind: 'undo' }
+  | { readonly kind: 'redo' };
 
 export interface KeyLike {
   readonly key: string;
@@ -36,6 +38,8 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
 
 export function commandFor(e: KeyLike): Command | null {
   const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z') return { kind: e.shiftKey ? 'redo' : 'undo' };
+  if (mod && e.key.toLowerCase() === 'y') return { kind: 'redo' };
   if (mod && e.key.toLowerCase() === 'a') return { kind: 'selectAll' };
   if (mod && (e.key === '=' || e.key === '+')) return { kind: 'zoom', factor: 1.25 };
   if (mod && e.key === '-') return { kind: 'zoom', factor: 0.8 };

@@ -24,4 +24,10 @@ export const t = {
   toolbar: 'Tools',
   tools: { select: 'Select', hand: 'Hand', rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line' },
   zoomReset: 'Reset zoom to 100%',
+  undo: 'Undo',
+  redo: 'Redo',
+  undoSkipped: (n: number) =>
+    n === 1
+      ? 'One change was kept because someone else edited it after you.'
+      : `${n} changes were kept because someone else edited them after you.`,
 } as const;

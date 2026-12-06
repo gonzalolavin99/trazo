@@ -155,6 +155,12 @@ describe('undo / redo (MR-13)', () => {
     undo.dispose();
     a.set(r, 'x', 9);
     expect(undo.canUndo).toBe(false);
+    undo.attach();
+    undo.attach(); // idempotent
+    a.set(r, 'x', 10);
+    expect(undo.undo()).toEqual({ done: true, skipped: 0 });
+    expect(a.getProp(r, 'x')).toBe(9);
+    expect(undo.canUndo).toBe(false);
   });
 
   it('undo then redo restores the materialized state (property)', () => {
