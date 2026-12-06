@@ -1,11 +1,13 @@
 import { Doc } from '@trazo/crdt';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { t } from '../i18n/en';
+import { loadIdentity, syncUrl } from '../sync/identity';
+import { useSync } from '../sync/useSync';
 import { resolveAccess } from './access';
 import type { Camera } from './Canvas';
 import { Canvas } from './Canvas';
 import { cryptoRandom, newReplicaId } from './replica';
-import { BoardStore } from './store';
+import { StatusBadge } from './StatusBadge';
 import type { Box, Point } from './tools';
 import { boxFromDrag, round, toBoard } from './tools';
 
@@ -16,16 +18,15 @@ const MIN_SIZE = 3;
 
 export function BoardPage({ boardId }: { readonly boardId: string }) {
   const access = useMemo(() => resolveAccess(boardId, location, localStorage), [boardId]);
-  const store = useMemo(
-    () => new BoardStore(new Doc({ replicaId: newReplicaId(), random: cryptoRandom })),
-    [],
-  );
-  useEffect(
-    () => () => {
-      store.dispose();
-    },
-    [store],
-  );
+  const identity = useMemo(() => loadIdentity(localStorage, cryptoRandom), []);
+  const { store, status } = useSync({
+    url: syncUrl(location, import.meta.env.VITE_SYNC_URL as string | undefined),
+    boardId,
+    token: access?.token,
+    identity,
+    createDoc: () => new Doc({ replicaId: newReplicaId(), random: cryptoRandom }),
+    random: cryptoRandom,
+  });
 
   const [tool, setTool] = useState<Tool>('rect');
   const [draft, setDraft] = useState<Box | null>(null);
@@ -38,7 +39,7 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
       </p>
     );
   }
-  const canEdit = access.role === 'edit';
+  const canEdit = access.role === 'edit' && status.kind !== 'error';
 
   const pointer = (e: React.PointerEvent<SVGSVGElement>): Point => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -91,6 +92,7 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
           <span>{t.errors.READ_ONLY}</span>
         )}
         <span className="spacer" />
+        <StatusBadge status={status} />
       </header>
       <Canvas
         store={store}

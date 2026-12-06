@@ -2,7 +2,7 @@
 
 Real-time **collaborative whiteboard** that keeps working **offline** and merges without conflicts — built on a **hand-written CRDT engine** (no Yjs, no Automerge).
 
-> **Status: in progress — M0 (scaffold, CI) and M1 (engine core + convergence fuzzing) done; next: M1.5 walking skeleton.** Full design and task backlog: [`docs/PLAN.md`](docs/PLAN.md).
+> **Status: in progress** — engine, simulator, protocol, sync server and a first web client work end to end (two browsers drawing on the same board). Next: deploy the walking skeleton, then the full editor.
 
 ## Planned features
 

@@ -1,7 +1,7 @@
 # trazo — Build Plan
 
 > Single source of truth for building `trazo`, a real-time collaborative whiteboard with its own CRDT engine. Every backlog task (§13) references a section of this file.
-> Status: **in progress** — done: TZ-01…07, TZ-29, TZ-30 (M0, M1). Next: TZ-08 (RGA text), TZ-11/12 → TZ-31 (walking skeleton). Revision history in §0.
+> Status: **in progress** — done: TZ-01…07, TZ-11…15, TZ-29, TZ-30, TZ-17 core and the walking skeleton (TZ-31) running locally (two browsers in sync). Pending for M1.5: hosting decision + deploy (TZ-32). Revision history in §0.
 
 ---
 

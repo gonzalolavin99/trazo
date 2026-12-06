@@ -53,12 +53,25 @@ describe('BoardStore', () => {
     expect(meta).toHaveBeenCalledTimes(1);
   });
 
-  it('stops listening after dispose', () => {
+  it('stops listening after dispose and catches up when re-attached', () => {
     const store = new BoardStore(doc());
+    const kept = store.doc.create('rect', { x: 0 });
+    expect(store.getShape(kept)?.props.x).toBe(0);
     const order = vi.fn();
+    const shape = vi.fn();
     store.subscribeOrder(order);
+    store.subscribeShape(kept, shape);
     store.dispose();
-    store.doc.create('rect', {});
+    const added = store.doc.create('rect', {});
+    store.doc.set(kept, 'x', 9);
     expect(order).not.toHaveBeenCalled();
+    store.attach();
+    store.attach(); // idempotent
+    expect(store.getOrder()).toEqual([kept, added]);
+    expect(store.getShape(kept)?.props.x).toBe(9);
+    expect(order).toHaveBeenCalledTimes(1);
+    expect(shape).toHaveBeenCalledTimes(1);
+    store.doc.set(kept, 'x', 10);
+    expect(shape).toHaveBeenCalledTimes(2); // single subscription after double attach
   });
 });

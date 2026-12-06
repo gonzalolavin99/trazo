@@ -16,19 +16,36 @@ export class BoardStore {
   readonly #shapeCache = new Map<ShapeId, ShapeState | undefined>();
   #order: readonly ShapeId[];
   #meta: Readonly<Record<string, Json>>;
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(doc: Doc) {
     this.doc = doc;
     this.#order = this.#computeOrder();
     this.#meta = doc.materialize().meta;
-    this.#unsubscribe = doc.onChange((event) => {
+    this.attach();
+  }
+
+  /**
+   * (Re)subscribes to the doc and refreshes everything that may have changed
+   * while detached. Idempotent, so it pairs with `dispose` in React effects
+   * (StrictMode runs effects, their cleanups, then the effects again).
+   */
+  attach(): void {
+    if (this.#unsubscribe) return;
+    this.#unsubscribe = this.doc.onChange((event) => {
       this.#onChange(event);
+    });
+    this.#onChange({
+      origin: 'remote',
+      ops: [],
+      shapes: new Set([...this.#shapeCache.keys(), ...this.#shapeListeners.keys()]),
+      meta: true,
     });
   }
 
   dispose(): void {
-    this.#unsubscribe();
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   // Stable function identities: useSyncExternalStore re-subscribes when they change.
@@ -55,7 +72,7 @@ export class BoardStore {
         l();
       });
     }
-    if (event.shapes.size > 0) {
+    if (event.shapes.size > 0 || event.ops.length === 0) {
       const order = this.#computeOrder();
       if (!sameIds(order, this.#order)) {
         this.#order = order;
