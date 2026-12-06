@@ -13,10 +13,11 @@ Work is done task by task from the backlog in [`docs/PLAN.md` §13](docs/PLAN.md
 
 - [ ] Backlog acceptance criteria met.
 - [ ] Tests for the happy path and the edge cases listed in the plan.
-- [ ] `npm run lint`, `npm run typecheck`, `npm test` pass locally and in CI.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` pass locally and in CI.
 - [ ] `packages/crdt` stays pure: no IO, no dependencies, no `Date.now()`/`Math.random()` (inject clock and RNG).
 - [ ] **Any change to merge behaviour** updates `docs/MERGE_RULES.md`, adds an intention test and keeps the convergence fuzz green.
-- [ ] Protocol changes update `docs/PROTOCOL.md`.
+- [ ] Protocol changes update `docs/PROTOCOL.md` and bump the protocol version if not backwards compatible.
+- [ ] Architecture-level decisions get an ADR in `docs/adr/`.
 
 ## Rules
 
@@ -24,19 +25,21 @@ Work is done task by task from the backlog in [`docs/PLAN.md` §13](docs/PLAN.md
 - A failing fuzz seed is a bug: commit the shrunk sequence as a regression test before fixing it.
 - User text is always rendered as text (no `innerHTML`).
 - No secrets in the repo; `.env` is git-ignored, `.env.example` is kept updated.
-- Tests run offline after `npm ci` (local or CI Postgres).
+- Tests run offline after `pnpm install` (local or CI Postgres).
 - Conventional commits; PRs under ~400 changed lines excluding fixtures.
 
 ## Commands
 
 ```bash
-npm ci
-npm run lint
-npm run typecheck
-npm test
-npm run test:fuzz      # more seeds (nightly)
-npm run test:e2e
-npm run bench
-npm run db:migrate
-npm run dev
+corepack enable        # once, provides the pinned pnpm
+pnpm install
+pnpm lint
+pnpm typecheck
+pnpm format:check
+pnpm test
+pnpm test:fuzz         # more seeds (nightly)
+pnpm test:e2e
+pnpm bench
+pnpm db:migrate
+pnpm dev
 ```

@@ -2,7 +2,7 @@
 
 Real-time **collaborative whiteboard** that keeps working **offline** and merges without conflicts — built on a **hand-written CRDT engine** (no Yjs, no Automerge).
 
-> **Status: planning.** Full design and task backlog: [`docs/PLAN.md`](docs/PLAN.md).
+> **Status: in progress (M0 — scaffold).** Full design and task backlog: [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Planned features
 
@@ -26,7 +26,7 @@ Correctness is checked by a **network simulator**: many replicas, thousands of r
 
 ## Stack
 
-TypeScript monorepo · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.
+TypeScript monorepo (pnpm workspaces) · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.
 
 ```
 packages/crdt       merge rules, Doc, materialize
@@ -38,15 +38,15 @@ apps/web            whiteboard UI
 
 ## Development
 
-Requires Node ≥ 20 and PostgreSQL ≥ 15.
+Requires Node 22 LTS, pnpm 10 (`corepack enable`) and PostgreSQL ≥ 15 (or Docker).
 
 ```bash
-npm ci
+pnpm install
 cp apps/server/.env.example apps/server/.env
-npm run db:migrate
-npm run dev
-npm test               # includes convergence fuzzing
-npm run test:e2e
+pnpm db:migrate
+pnpm dev
+pnpm test              # includes convergence fuzzing
+pnpm test:e2e
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
