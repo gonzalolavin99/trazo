@@ -11,7 +11,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts'],
-      exclude: ['**/*.test.ts', '**/index.ts'],
+      exclude: ['**/*.test.ts', '**/index.ts', '**/testing.ts'],
+      // docs/PLAN.md §11: the engine is held to a higher bar than the rest.
+      thresholds: { 'packages/crdt/src/**': { lines: 95, branches: 90 } },
     },
   },
 });

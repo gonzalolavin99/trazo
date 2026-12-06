@@ -42,7 +42,7 @@ export default tseslint.config(
   {
     // packages/crdt is pure: no IO, no dependencies, no ambient nondeterminism.
     files: ['packages/crdt/src/**/*.ts'],
-    ignores: ['packages/crdt/src/**/*.test.ts'],
+    ignores: ['packages/crdt/src/**/*.test.ts', 'packages/crdt/src/testing.ts'],
     rules: {
       'no-restricted-properties': ['error', ...impureGlobals],
       'no-restricted-globals': [
