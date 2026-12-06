@@ -1,2 +1,9 @@
-/** Wire protocol version. Bump on any incompatible change (docs/PLAN.md §6). */
-export const PROTOCOL_VERSION = 1;
+/**
+ * @trazo/protocol — wire messages, schemas and limits shared by server and web.
+ * Spec: docs/PROTOCOL.md.
+ */
+export * from './codec';
+export * from './json';
+export * from './limits';
+export * from './messages';
+export * from './schemas';

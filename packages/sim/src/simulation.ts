@@ -41,7 +41,8 @@ export interface Divergence {
 }
 
 const TYPES: readonly ShapeType[] = ['rect', 'ellipse', 'line', 'text', 'sticky', 'frame'];
-const KEYS = ['x', 'y', 'w', 'h', 'fill', 'stroke', 'opacity'] as const;
+const KEYS = ['x', 'y', 'w', 'h', 'fill', 'stroke', 'opacity', 'label'] as const;
+const COLORS = ['#ff0000', '#0000ff', '#00aa00', 'transparent'] as const;
 
 export class Simulation {
   readonly docs: readonly Doc[];
@@ -178,11 +179,21 @@ export class Simulation {
     }
     const shape = pick(shapes);
     if (roll < 0.5) {
-      doc.set(shape, pick(KEYS), int(10));
+      const key = pick(KEYS);
+      // Values valid for the protocol's prop schema, so ops round-trip through the server.
+      const value =
+        key === 'fill' || key === 'stroke'
+          ? pick(COLORS)
+          : key === 'opacity'
+            ? int(11) / 10
+            : key === 'label'
+              ? `L${int(100)}`
+              : int(1000);
+      doc.set(shape, key, value);
     } else if (roll < 0.65) {
       doc.transact(() => {
         doc.setMany(shape, { x: int(1000), y: int(1000) });
-        if (random() < 0.5) doc.set(pick(shapes), 'fill', pick(['red', 'blue', 'green']));
+        if (random() < 0.5) doc.set(pick(shapes), 'fill', pick(COLORS));
       });
     } else if (roll < 0.75) {
       doc.delete(shape);
@@ -199,7 +210,11 @@ export class Simulation {
         below !== null && below === above ? doc.zBetween(below, null) : doc.zBetween(below, above),
       );
     } else {
-      doc.setMeta(pick(['title', 'background', 'grid']), int(5));
+      const key = pick(['title', 'background', 'grid'] as const);
+      doc.setMeta(
+        key,
+        key === 'title' ? `Board ${int(5)}` : key === 'grid' ? random() < 0.5 : pick(COLORS),
+      );
     }
   }
 }

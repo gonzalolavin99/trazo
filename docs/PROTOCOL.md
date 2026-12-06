@@ -1,0 +1,74 @@
+# Sync protocol (v1)
+
+Source of truth for the code: `packages/protocol` (Zod schemas). This document explains the semantics. Any incompatible change bumps `PROTOCOL_VERSION`; the server keeps accepting versions `>= MIN_PROTOCOL_VERSION`.
+
+## Transport
+
+- One WebSocket per board per tab: `wss://<server>/ws`. The board id and token travel in `hello`, **never in the URL** (keeps them out of proxy logs).
+- Text frames containing one JSON object each, at most **1 MB** (UTF-8). Larger syncs are split into several `ops` messages of at most 5 000 ops.
+- Heartbeat: either side sends `ping` every 25 s; a peer that misses 2 `pong`s is closed.
+
+## Session
+
+```
+client                                   server
+  │ hello {protocol, board, replicaId,      │
+  │        vv, token, name, color}          │
+  │ ───────────────────────────────────────▶│ validate token + protocol
+  │◀─────────────────────────────────────── │ welcome {protocol, vv, role, serverTime, snapshot?}
+  │◀─────────────────────────────────────── │ ops {ops the client is missing}   (opsSince(client.vv))
+  │ ops {ops the server is missing} ───────▶│ (opsSince(welcome.vv), from the outbox)
+  │                                         │ persist → ack {vv} to sender, ops {…} to the others
+  │◀─────────────── ack {vv} ────────────── │ client trims its outbox up to vv
+  │ ops / presence (live) ◀───────────────▶ │
+```
+
+- If the client is new or too far behind (its VV is not covered by what the server can serve from its op log), `welcome` carries a `snapshot` and the client replaces its state with it, then re-sends its outbox.
+- `role: 'view'` connections receive everything but any `ops` they send is rejected with `READ_ONLY`.
+- The server **persists before broadcasting** and answers each `ops` message with an `ack` of its version vector.
+
+## Messages
+
+### Client → server
+
+| Type            | Fields                                                                                    | Notes                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `hello`         | `protocol`, `board`, `replicaId`, `vv`, `token`, `name` (1–64 chars), `color` (`#rrggbb`) | Must be the first message.                                                         |
+| `ops`           | `ops[]` (≤ 5 000)                                                                         | Ops authored by **this** replica only (`op.id.r === replicaId`), in counter order. |
+| `ack`           | `vv`                                                                                      | What the client has applied; used for tombstone GC.                                |
+| `presence`      | `cursor?`, `selection?`, `viewport?`, `typing?`, `draft?`                                 | Ephemeral, ≤ 20 Hz, never persisted.                                               |
+| `ping` / `pong` | `t?`                                                                                      | Heartbeat.                                                                         |
+
+### Server → client
+
+| Type            | Fields                                              | Notes                                                   |
+| --------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| `welcome`       | `protocol`, `vv`, `role`, `serverTime`, `snapshot?` |                                                         |
+| `ops`           | `ops[]`                                             | Missing ops at join, then live ops from other replicas. |
+| `ack`           | `vv`                                                | Everything up to `vv` is durably stored.                |
+| `presence`      | `replicaId`, `name`, `color`, presence fields       | Relayed from other clients.                             |
+| `leave`         | `replicaId`                                         | A peer disconnected; drop its cursor.                   |
+| `error`         | `code`, `message`, `retryable`                      | See below. Non-retryable errors are followed by close.  |
+| `ping` / `pong` | `t?`                                                |                                                         |
+
+## Validation (server side)
+
+1. Frame size ≤ 1 MB → else `MESSAGE_TOO_LARGE`.
+2. JSON + schema (`clientMessageSchema`) → else `INVALID_MESSAGE` / `INVALID_OP`. Op schemas are strict (no extra fields), ids and Lamport values are positive safe integers, known props have typed values (coordinates finite, colours `#rrggbb[aa]`/`transparent`/token, `opacity` 0–1, `z` a valid fractional index…), unknown props are bounded JSON (depth ≤ 8, ≤ 10 000 nodes, strings ≤ 10 000 chars).
+3. Semantic checks (server, TZ-13/TZ-25): `op.id.r` equals the connection's replica id; `lamport ≤ serverLamport + 1 000 000`; a counter already stored is accepted only if the payload is identical (retransmit), otherwise `INVALID_OP`; shape count ≤ 20 000 (`LIMIT_EXCEEDED`); rate limits (`RATE_LIMIT`).
+
+## Error codes
+
+| Code                | Retryable | Meaning                                                                                                            |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------ |
+| `BAD_TOKEN`         | no        | Token does not match the board.                                                                                    |
+| `BOARD_NOT_FOUND`   | no        | Unknown or deleted board.                                                                                          |
+| `TOO_FAR_BEHIND`    | yes       | The client's state can't be patched; reconnect to get a snapshot (after offering a recovery export of unsent ops). |
+| `RATE_LIMIT`        | yes       | Slow down; reconnect with backoff.                                                                                 |
+| `INVALID_MESSAGE`   | no        | Malformed frame.                                                                                                   |
+| `INVALID_OP`        | no        | An op failed validation.                                                                                           |
+| `MESSAGE_TOO_LARGE` | no        | Frame over 1 MB.                                                                                                   |
+| `UPGRADE_REQUIRED`  | no        | Client protocol older than `MIN_PROTOCOL_VERSION`: reload the app.                                                 |
+| `READ_ONLY`         | no        | `ops` sent on a view-only link.                                                                                    |
+| `LIMIT_EXCEEDED`    | no        | Board limits (e.g. max shapes) reached.                                                                            |
+| `INTERNAL`          | yes       | Server error.                                                                                                      |

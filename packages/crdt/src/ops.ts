@@ -33,7 +33,7 @@ interface OpBase {
   readonly id: OpId;
   readonly lamport: number;
   /** Transaction id shared by the ops of one user action (PLAN §2). */
-  readonly tx?: string;
+  readonly tx?: string | undefined;
 }
 
 export interface CreateOp extends OpBase {
@@ -41,7 +41,7 @@ export interface CreateOp extends OpBase {
   readonly type: ShapeType;
   readonly props: Readonly<Record<string, Json>>;
   readonly z: string;
-  readonly points?: readonly Point[];
+  readonly points?: readonly Point[] | undefined;
 }
 
 export interface SetOp extends OpBase {
