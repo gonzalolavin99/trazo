@@ -10,3 +10,4 @@ export * from './vv';
 export * from './doc';
 export * from './ops';
 export * from './text';
+export * from './relations';

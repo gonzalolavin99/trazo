@@ -67,11 +67,23 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - **Known anomaly**: concurrent multi-char inserts at the same place can interleave when users type backwards (always at the same index). Forward typing never interleaves. Accepted for v1 and pinned by a test; a Fugue-style algorithm is a later idea (PLAN §5.4).
 - `materialize()` adds `text` to a shape once it has received a text op.
 
+## MR-11 — Arrow bindings
+
+- `bindStart` / `bindEnd` are plain LWW props holding a shape id (or null). They are values, not causal dependencies: an op that sets one is never buffered.
+- `arrowEnds(arrow, lookup)` decides where an arrow is drawn. A bound end sits on the outline of its shape (rotated rectangle, or ellipse), on the line towards the other end's anchor (the other bound shape's center, or the other stored point).
+- A binding is ignored, and the end falls back to the stored `x1,y1` / `x2,y2`, when the target is unknown, deleted, the arrow itself, an arrow or a line, or when both ends bind the same shape. The author keeps the stored points current whenever a binding changes, so the fallback is where the arrow last was.
+- Restoring a deleted target makes its bindings effective again. Concurrent re-binds resolve by LWW like any prop.
+
+## MR-12 — Frames
+
+- `parentFrame` is a plain LWW prop holding a frame id (or null).
+- `parentFrameOf(shape, lookup)` is the effective parent: only a visible shape of type `frame`, other than the shape itself. A frame's own `parentFrame` is ignored: frames do not nest in v1, which also makes cycles impossible.
+- Deleting a frame leaves its children alone (they render top-level); the UI deletes them in the same transaction when the user means it. Restoring the frame regroups them.
+- `frameChildren(state)` lists each frame's children in paint order.
+
 ## Planned rules
 
 | Id    | Topic                                    | Task  |
 | ----- | ---------------------------------------- | ----- |
-| MR-11 | Arrow bindings and fallback endpoints    | TZ-09 |
-| MR-12 | Frames (no nesting in v1)                | TZ-09 |
 | MR-13 | Undo/redo: inverse ops, own changes only | TZ-10 |
 | MR-14 | Tombstone GC and purged ids              | TZ-24 |
