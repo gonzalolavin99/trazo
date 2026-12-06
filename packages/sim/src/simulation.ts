@@ -6,7 +6,7 @@
  * list of {@link Action}s, so fast-check can shrink a failing run to a minimal
  * sequence of actions.
  */
-import type { Doc, Json, Op, ShapeType } from '@trazo/crdt';
+import type { Doc, Op, ShapeType } from '@trazo/crdt';
 import { createDoc, seededRandom } from '@trazo/crdt';
 
 /** One step of a simulation. Indices are taken modulo the relevant size. */
