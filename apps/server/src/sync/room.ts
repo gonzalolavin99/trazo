@@ -5,7 +5,7 @@
  */
 import { randomInt } from 'node:crypto';
 import type { Op } from '@trazo/crdt';
-import { Doc, opIdKey, vvGet, vvSize } from '@trazo/crdt';
+import { Doc, HEAD, opIdKey, parseCharId, vvGet, vvSize } from '@trazo/crdt';
 import type { ErrorCode } from '@trazo/protocol';
 import { LIMITS } from '@trazo/protocol';
 import type { Db } from '../db';
@@ -101,6 +101,18 @@ export class Room<M extends Member = Member> {
         !createdHere.has(op.shape)
       ) {
         return fail(`unknown shape ${op.shape}`);
+      }
+      // Text ops may only reference chars the server has, or that this
+      // message created before them: the server never buffers (MR-10).
+      const refs =
+        op.kind === 'textInsert' ? [op.after] : op.kind === 'textDelete' ? op.targets : [];
+      for (const ref of refs) {
+        if (ref === HEAD) continue;
+        const target = parseCharId(ref)?.op;
+        const known =
+          target !== undefined &&
+          (vvGet(this.doc.vv, target.r) >= target.c || (target.r === author && target.c < op.id.c));
+        if (!known) return fail(`unknown char ${ref}`);
       }
       fresh.push(op);
     }

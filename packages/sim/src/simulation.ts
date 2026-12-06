@@ -7,7 +7,7 @@
  * sequence of actions.
  */
 import type { Doc, Op, ShapeType } from '@trazo/crdt';
-import { createDoc, seededRandom } from '@trazo/crdt';
+import { codePoints, createDoc, seededRandom } from '@trazo/crdt';
 
 /** One step of a simulation. Indices are taken modulo the relevant size. */
 export type Action =
@@ -43,6 +43,7 @@ export interface Divergence {
 const TYPES: readonly ShapeType[] = ['rect', 'ellipse', 'line', 'text', 'sticky', 'frame'];
 const KEYS = ['x', 'y', 'w', 'h', 'fill', 'stroke', 'opacity', 'label'] as const;
 const COLORS = ['#ff0000', '#0000ff', '#00aa00', 'transparent'] as const;
+const WORDS = ['a', 'hi', 'abc', ' ', 'é', '😀', 'x😀y'] as const;
 
 export class Simulation {
   readonly docs: readonly Doc[];
@@ -197,8 +198,14 @@ export class Simulation {
       });
     } else if (roll < 0.75) {
       doc.delete(shape);
-    } else if (roll < 0.83) {
+    } else if (roll < 0.8) {
       doc.restore(shape);
+    } else if (roll < 0.86) {
+      // Text (MR-10): insert at a random code-point index, or delete a short range.
+      const length = codePoints(doc.getText(shape)).length;
+      const at = int(length + 1);
+      if (length === 0 || random() < 0.65) doc.insertText(shape, at, pick(WORDS));
+      else doc.deleteText(shape, at, 1 + int(4));
     } else if (roll < 0.93) {
       const zs = doc.materialize().shapes.map((s) => s.z);
       const i = int(zs.length + 1);

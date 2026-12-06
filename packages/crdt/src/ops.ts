@@ -3,6 +3,7 @@
  */
 import type { OpId, Timestamp } from './ids';
 import { opIdKey } from './ids';
+import type { CharId, CharRef } from './text';
 
 /** JSON-compatible value stored in registers. */
 export type Json =
@@ -73,7 +74,23 @@ export interface MetaSetOp extends OpBase {
   readonly value: Json;
 }
 
-export type Op = CreateOp | SetOp | SetManyOp | DeleteOp | RestoreOp | MetaSetOp;
+/** Inserts the code points of `chars` as one run after `after` (MR-10). */
+export interface TextInsertOp extends OpBase {
+  readonly kind: 'textInsert';
+  readonly shape: ShapeId;
+  readonly after: CharRef;
+  readonly chars: string;
+}
+
+/** Tombstones the given chars of a shape's text (MR-10). */
+export interface TextDeleteOp extends OpBase {
+  readonly kind: 'textDelete';
+  readonly shape: ShapeId;
+  readonly targets: readonly CharId[];
+}
+
+export type Op =
+  CreateOp | SetOp | SetManyOp | DeleteOp | RestoreOp | MetaSetOp | TextInsertOp | TextDeleteOp;
 export type OpKind = Op['kind'];
 
 /** Distributes `Omit` over the union so each variant keeps its own fields. */

@@ -11,6 +11,8 @@ import type { OpId, ReplicaId, Timestamp } from './ids';
 import { compareTimestamps, isPositiveSafeInteger, isReplicaId, opIdKey } from './ids';
 import type { Json, Op, OpPayload, Point, ShapeId, ShapeType } from './ops';
 import { opShape, opTimestamp, Z_KEY } from './ops';
+import type { CharRef, SnapshotChar } from './text';
+import { HEAD, MAX_TEXT_RUN, RgaText, charId, codePoints, parseCharId } from './text';
 import type { VersionVector } from './vv';
 import { EMPTY_VV, vvDiff, vvGet, vvWith } from './vv';
 
@@ -28,6 +30,8 @@ interface ShapeRecord {
   readonly props: Map<string, Register<Json>>;
   /** Visibility register driven by create/delete/restore (MR-05). */
   readonly visible: Register<boolean>;
+  /** RGA text, created by the first text op (MR-10). */
+  text: RgaText | undefined;
 }
 
 /** Materialized, render-ready shape. Keys of `props` are sorted. */
@@ -37,6 +41,8 @@ export interface ShapeState {
   readonly z: string;
   readonly props: Readonly<Record<string, Json>>;
   readonly points?: readonly Point[];
+  /** Visible text, present once the shape has received a text op. */
+  readonly text?: string;
 }
 
 /** Materialized board: visible shapes in paint order (MR-09). */
@@ -108,6 +114,7 @@ interface SnapshotShape {
   readonly points?: readonly Point[];
   readonly visible: readonly [value: boolean, lamport: number, replica: ReplicaId];
   readonly props: readonly SnapshotRegister[];
+  readonly text?: readonly SnapshotChar[];
 }
 
 const DEFAULT_MAX_BUFFERED = 10_000;
@@ -127,8 +134,8 @@ export class Doc {
   /** Received ops that are not applied yet, per replica and counter. */
   readonly #pending = new Map<ReplicaId, Map<number, Op>>();
   #pendingCount = 0;
-  /** Replicas whose next op waits for a shape to be created. */
-  readonly #waitingOnShape = new Map<ShapeId, Set<ReplicaId>>();
+  /** Replicas whose next op waits for another op (a create or a text insert), by op key. */
+  readonly #waitingOn = new Map<string, Set<ReplicaId>>();
 
   readonly #listeners = new Set<ChangeListener>();
   #tx: { id: string | undefined; ops: Op[]; shapes: Set<ShapeId>; meta: boolean } | undefined;
@@ -176,6 +183,21 @@ export class Doc {
   getShape(id: ShapeId): ShapeState | undefined {
     const shape = this.#shapes.get(id);
     return shape && toShapeState(shape);
+  }
+
+  /** Visible text of a shape ('' when it has none). */
+  getText(id: ShapeId): string {
+    return this.#shapes.get(id)?.text?.toString() ?? '';
+  }
+
+  /** Reference that keeps a text cursor at `index` in place across edits (PLAN §5.4). */
+  textAnchor(id: ShapeId, index: number): CharRef {
+    return this.#shapes.get(id)?.text?.anchorAt(index) ?? HEAD;
+  }
+
+  /** Current index of a cursor anchored with {@link textAnchor}. */
+  textIndex(id: ShapeId, anchor: CharRef): number {
+    return this.#shapes.get(id)?.text?.indexOf(anchor) ?? 0;
   }
 
   /** Current value of one property (including deleted shapes); undefined if never set. */
@@ -277,6 +299,44 @@ export class Doc {
     this.#local({ kind: 'restore', shape });
   }
 
+  /**
+   * Inserts `text` at code-point `index` (clamped). Long texts are split into
+   * runs of {@link MAX_TEXT_RUN} code points within one transaction.
+   */
+  insertText(shape: ShapeId, index: number, text: string): void {
+    this.#requireShape(shape);
+    const chars = codePoints(text);
+    if (chars.length === 0) return;
+    this.transact(() => {
+      let after = this.textAnchor(shape, index);
+      for (let i = 0; i < chars.length; i += MAX_TEXT_RUN) {
+        const run = chars.slice(i, i + MAX_TEXT_RUN);
+        const op = this.#local({ kind: 'textInsert', shape, after, chars: run.join('') });
+        after = charId(op.id, run.length - 1);
+      }
+    });
+  }
+
+  /** Deletes `count` code points starting at `index`. */
+  deleteText(shape: ShapeId, index: number, count: number): void {
+    this.#requireShape(shape);
+    const ids = this.#shapes.get(shape)?.text?.idsInRange(index, index + count) ?? [];
+    if (ids.length === 0) return;
+    this.transact(() => {
+      for (let i = 0; i < ids.length; i += MAX_TEXT_RUN) {
+        this.#local({ kind: 'textDelete', shape, targets: ids.slice(i, i + MAX_TEXT_RUN) });
+      }
+    });
+  }
+
+  /** Replaces code points [start, end) with `text`, as one transaction (typing over a selection). */
+  replaceText(shape: ShapeId, start: number, end: number, text: string): void {
+    this.transact(() => {
+      this.deleteText(shape, start, end - start);
+      this.insertText(shape, start, text);
+    });
+  }
+
   setMeta(key: string, value: Json): void {
     this.#local({ kind: 'metaSet', key, value });
   }
@@ -360,10 +420,10 @@ export class Doc {
       const queue = this.#pending.get(r);
       const next = queue?.get(vvGet(this.#vv, r) + 1);
       if (!queue || !next) continue;
-      const missing = this.#missingShape(next);
+      const missing = this.#missingDependency(next);
       if (missing !== undefined) {
-        let waiting = this.#waitingOnShape.get(missing);
-        if (!waiting) this.#waitingOnShape.set(missing, (waiting = new Set()));
+        let waiting = this.#waitingOn.get(missing);
+        if (!waiting) this.#waitingOn.set(missing, (waiting = new Set()));
         waiting.add(r);
         continue;
       }
@@ -376,11 +436,11 @@ export class Doc {
       if (changed.shape !== undefined) shapes.add(changed.shape);
       meta ||= changed.meta;
       work.push(r);
-      if (next.kind === 'create') {
-        const id = opIdKey(next.id);
-        const waiting = this.#waitingOnShape.get(id);
+      if (next.kind === 'create' || next.kind === 'textInsert') {
+        const key = opIdKey(next.id);
+        const waiting = this.#waitingOn.get(key);
         if (waiting) {
-          this.#waitingOnShape.delete(id);
+          this.#waitingOn.delete(key);
           work.push(...waiting);
         }
       }
@@ -390,10 +450,21 @@ export class Doc {
     return { applied: applied.length, buffered: this.#pendingCount, duplicates };
   }
 
-  /** Shape an op depends on that has not been created yet (MR-04). */
-  #missingShape(op: Op): ShapeId | undefined {
+  /**
+   * Key of an op this op depends on and that has not been applied yet: the
+   * shape's create (MR-04) or the insert of a referenced char (MR-10).
+   */
+  #missingDependency(op: Op): string | undefined {
     if (op.kind === 'create' || op.kind === 'metaSet') return undefined;
-    return this.#shapes.has(op.shape) ? undefined : op.shape;
+    if (!this.#shapes.has(op.shape)) return op.shape;
+    const refs = op.kind === 'textInsert' ? [op.after] : op.kind === 'textDelete' ? op.targets : [];
+    for (const ref of refs) {
+      if (ref === HEAD) continue;
+      const parsed = parseCharId(ref);
+      // Malformed or already-applied references never block; #apply ignores invalid ones.
+      if (parsed && vvGet(this.#vv, parsed.op.r) < parsed.op.c) return opIdKey(parsed.op);
+    }
+    return undefined;
   }
 
   // ───────────────────────────── merge rules ─────────────────────────────
@@ -413,6 +484,7 @@ export class Doc {
           points: op.points,
           props,
           visible: { value: true, ts },
+          text: undefined,
         });
         break;
       }
@@ -436,6 +508,19 @@ export class Doc {
       case 'metaSet':
         writeRegister(this.#meta, op.key, op.value, ts);
         break;
+      case 'textInsert': {
+        const shape = this.#shape(op.shape);
+        shape.text ??= new RgaText();
+        // Invalid references (MR-10) make the op a no-op on every replica alike.
+        shape.text.insert(op.after, op.id, ts, codePoints(op.chars));
+        break;
+      }
+      case 'textDelete': {
+        const shape = this.#shape(op.shape);
+        shape.text ??= new RgaText();
+        for (const target of op.targets) shape.text.delete(target);
+        break;
+      }
       default:
         // MR-08: unknown kinds from newer clients are counted but have no effect.
         break;
@@ -474,6 +559,7 @@ export class Doc {
         ...(s.points ? { points: s.points } : {}),
         visible: [s.visible.value, s.visible.ts.lamport, s.visible.ts.r],
         props: snapshotRegisters(s.props),
+        ...(s.text ? { text: s.text.snapshot() } : {}),
       }));
     const pending = [...this.#pending.values()]
       .flatMap((queue) => [...queue.values()])
@@ -511,6 +597,7 @@ export class Doc {
         points: s.points,
         props,
         visible: { value: visible, ts: { lamport, r } },
+        text: s.text ? RgaText.fromSnapshot(s.text) : undefined,
       });
     }
     doc.applyRemote(snapshot.pending);
@@ -565,6 +652,7 @@ function toShapeState(shape: ShapeRecord): ShapeState {
     z: zOf(shape),
     props,
     ...(shape.points ? { points: shape.points } : {}),
+    ...(shape.text ? { text: shape.text.toString() } : {}),
   };
 }
 

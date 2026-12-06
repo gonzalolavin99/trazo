@@ -239,6 +239,35 @@ describe('sync', () => {
     expect(Number(count.n)).toBe(2);
   });
 
+  it('syncs concurrent text edits through the server (MR-10)', async () => {
+    const b = await newBoard();
+    const { c: alice } = await join('alice', b.edit);
+    const { c: bob } = await join('bob', b.edit);
+    const note = alice.doc.create('sticky', {});
+    alice.doc.insertText(note, 0, 'hello');
+    const first = bob.next('ops');
+    await alice.push();
+    await first;
+
+    alice.doc.insertText(note, 5, ' world');
+    bob.doc.insertText(note, 0, '¡');
+    bob.doc.deleteText(note, 1, 1); // bob's own char ref is in the same message
+    const toBob = bob.next('ops');
+    const toAlice = alice.next('ops');
+    await alice.push({ alice: 2 });
+    await bob.push({ alice: 3 });
+    await Promise.all([toBob, toAlice]);
+    expect(alice.doc.getText(note)).toBe('¡ello world');
+    expect(bob.doc.materialize()).toEqual(alice.doc.materialize());
+
+    // A fresh replica rebuilds the same text from storage.
+    await server.app.close();
+    await start();
+    const { c: carol } = await join('carol', b.edit);
+    await carol.until(() => carol.doc.vv.bob === 2);
+    expect(carol.doc.getText(note)).toBe('¡ello world');
+  });
+
   it('records client acks for garbage collection', async () => {
     const b = await newBoard();
     const { c: alice } = await join('alice', b.edit);
@@ -294,6 +323,28 @@ describe('validation of ops', () => {
       { id: { r: 'alice', c: 1 }, lamport: 1, kind: 'delete', shape: '1@nobody' },
     ]);
     expect(m.message).toMatch(/unknown shape/);
+  });
+
+  it('rejects text ops that reference chars the server has never seen', async () => {
+    const b = await newBoard();
+    const { c: alice } = await join('alice', b.edit);
+    const note = alice.doc.create('text', {});
+    await alice.push();
+    const error = alice.next('error');
+    alice.send({
+      type: 'ops',
+      ops: [
+        {
+          id: { r: 'alice', c: 2 },
+          lamport: 9,
+          kind: 'textInsert',
+          shape: note,
+          after: '4@bob:0',
+          chars: 'x',
+        },
+      ],
+    });
+    expect((await error).message).toMatch(/unknown char 4@bob:0/);
   });
 
   it('rejects a reused counter with a different payload', async () => {

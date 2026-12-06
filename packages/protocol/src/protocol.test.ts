@@ -1,4 +1,5 @@
 import type { Op } from '@trazo/crdt';
+import { MAX_TEXT_RUN } from '@trazo/crdt';
 import { Simulation, arbActions } from '@trazo/sim';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -68,6 +69,23 @@ describe('op schema', () => {
     expect(valid(op({ kind: 'set', shape: '1@a', key: 'custom', value: { any: ['json'] } }))).toBe(
       true,
     );
+    expect(valid(op({ kind: 'textInsert', shape: '1@a', after: 'HEAD', chars: 'hi 😀' }))).toBe(
+      true,
+    );
+    expect(valid(op({ kind: 'textInsert', shape: '1@a', after: '3@b:12', chars: 'x' }))).toBe(true);
+    expect(valid(op({ kind: 'textDelete', shape: '1@a', targets: ['3@b:0', '3@b:1'] }))).toBe(true);
+    // The engine splits runs at exactly the protocol's limit.
+    expect(MAX_TEXT_RUN).toBe(LIMITS.maxTextChars);
+    expect(
+      valid(
+        op({
+          kind: 'textInsert',
+          shape: '1@a',
+          after: 'HEAD',
+          chars: '😀'.repeat(LIMITS.maxTextChars),
+        }),
+      ),
+    ).toBe(true);
   });
 
   it.each([
@@ -89,6 +107,15 @@ describe('op schema', () => {
     ['empty setMany', op({ kind: 'setMany', shape: '1@a', values: {} })],
     ['bad key', op({ kind: 'set', shape: '1@a', key: '__proto__', value: 1 })],
     ['long title', op({ kind: 'metaSet', key: 'title', value: 'x'.repeat(201) })],
+    ['empty text insert', op({ kind: 'textInsert', shape: '1@a', after: 'HEAD', chars: '' })],
+    ['bad char ref', op({ kind: 'textInsert', shape: '1@a', after: '1@a', chars: 'x' })],
+    ['lone surrogate', op({ kind: 'textInsert', shape: '1@a', after: 'HEAD', chars: 'a\uD800' })],
+    [
+      'too many code points',
+      op({ kind: 'textInsert', shape: '1@a', after: 'HEAD', chars: 'x'.repeat(10_001) }),
+    ],
+    ['empty text delete', op({ kind: 'textDelete', shape: '1@a', targets: [] })],
+    ['bad delete target', op({ kind: 'textDelete', shape: '1@a', targets: ['HEAD'] })],
     [
       'too many props',
       op({

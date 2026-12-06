@@ -3,7 +3,7 @@
  * sends is validated here before it reaches the engine.
  */
 import type { Json, Op } from '@trazo/crdt';
-import { SHAPE_TYPES, Z_KEY, isValidKey } from '@trazo/crdt';
+import { HEAD, SHAPE_TYPES, Z_KEY, codePoints, isValidKey } from '@trazo/crdt';
 import { z } from 'zod';
 import { isBoundedJson } from './json';
 import { LIMITS } from './limits';
@@ -16,6 +16,10 @@ export const opIdSchema = z.strictObject({ r: replicaIdSchema, c: counterSchema 
 export const shapeIdSchema = z
   .string()
   .regex(/^[1-9][0-9]{0,15}@[A-Za-z0-9_-]{1,64}$/, 'invalid shape id');
+/** Char ids: `<counter>@<replica>:<code-point offset>` (MR-10). */
+export const charIdSchema = z
+  .string()
+  .regex(/^[1-9][0-9]{0,15}@[A-Za-z0-9_-]{1,64}:(0|[1-9][0-9]{0,8})$/, 'invalid char id');
 export const propKeySchema = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, 'invalid property key');
@@ -130,6 +134,30 @@ const metaSetOp = z
     'title must be a string of at most 200 chars',
   );
 
+const textInsertOp = z.strictObject({
+  ...opBase,
+  kind: z.literal('textInsert'),
+  shape: shapeIdSchema,
+  after: z.union([z.literal(HEAD), charIdSchema]),
+  // Cheap UTF-16 bound first, then the exact code-point count.
+  chars: z
+    .string()
+    .min(1)
+    .max(LIMITS.maxTextChars * 2)
+    .refine(
+      (s) => codePoints(s).length <= LIMITS.maxTextChars,
+      `at most ${LIMITS.maxTextChars} code points`,
+    )
+    .refine((s) => s.isWellFormed(), 'lone surrogate'),
+});
+
+const textDeleteOp = z.strictObject({
+  ...opBase,
+  kind: z.literal('textDelete'),
+  shape: shapeIdSchema,
+  targets: z.array(charIdSchema).min(1).max(LIMITS.maxTextChars),
+});
+
 /** Any op this protocol version understands. Unknown kinds are rejected. */
 export const opSchema: z.ZodType<Op> = z.discriminatedUnion('kind', [
   createOp,
@@ -138,4 +166,6 @@ export const opSchema: z.ZodType<Op> = z.discriminatedUnion('kind', [
   deleteOp,
   restoreOp,
   metaSetOp,
+  textInsertOp,
+  textDeleteOp,
 ]);

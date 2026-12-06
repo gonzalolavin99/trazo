@@ -9,3 +9,4 @@ export * from './random';
 export * from './vv';
 export * from './doc';
 export * from './ops';
+export * from './text';

@@ -57,12 +57,21 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - `materialize()` returns visible shapes sorted by `(z, shapeId)` (code unit order), each with props sorted by key, and `meta` sorted by key. The output depends only on the set of applied ops, never on their delivery order.
 - Keys from the network (including `__proto__`) are stored as plain data.
 
+## MR-10 — Text (RGA)
+
+- A shape's text is an RGA sequence of Unicode **code points**. Each char's id is `<counter>@<replica>:<offset>`: the inserting op's id plus the char's offset in that op's run.
+- `textInsert { shape, after, chars }` places the run right after `after` (a char id or `HEAD`), skipping the neighbours whose timestamp `(lamport, replica)` is greater: concurrent inserts at the same place end up newest first. The run's chars stay contiguous when integrated.
+- `textDelete { shape, targets }` tombstones chars. Tombstones stay, so later ops can still reference them; deleting twice changes nothing.
+- An op waits in the causal buffer until the shape exists and every referenced char's insert op is applied. A reference that is malformed, points past the end of its run, belongs to another shape's text, or is not causally older than the op makes the op (or that target) a no-op, identically on every replica. The server rejects references to chars it has never seen, so it never buffers.
+- Cursors are anchored to the char before them (`textAnchor` / `textIndex`), so they stay in place across remote edits, including deletion of the anchor char.
+- **Known anomaly**: concurrent multi-char inserts at the same place can interleave when users type backwards (always at the same index). Forward typing never interleaves. Accepted for v1 and pinned by a test; a Fugue-style algorithm is a later idea (PLAN §5.4).
+- `materialize()` adds `text` to a shape once it has received a text op.
+
 ## Planned rules
 
-| Id    | Topic                                         | Task  |
-| ----- | --------------------------------------------- | ----- |
-| MR-10 | Text: RGA insert/delete, interleaving anomaly | TZ-08 |
-| MR-11 | Arrow bindings and fallback endpoints         | TZ-09 |
-| MR-12 | Frames (no nesting in v1)                     | TZ-09 |
-| MR-13 | Undo/redo: inverse ops, own changes only      | TZ-10 |
-| MR-14 | Tombstone GC and purged ids                   | TZ-24 |
+| Id    | Topic                                    | Task  |
+| ----- | ---------------------------------------- | ----- |
+| MR-11 | Arrow bindings and fallback endpoints    | TZ-09 |
+| MR-12 | Frames (no nesting in v1)                | TZ-09 |
+| MR-13 | Undo/redo: inverse ops, own changes only | TZ-10 |
+| MR-14 | Tombstone GC and purged ids              | TZ-24 |

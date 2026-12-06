@@ -58,8 +58,18 @@ export function randomSession(docs: readonly Doc[], random: () => number, steps:
       doc.delete(pick(known));
     } else if (roll < 0.85) {
       doc.restore(pick(known));
-    } else if (roll < 0.92) {
+    } else if (roll < 0.88) {
       doc.set(pick(known), 'z', doc.zBetween(null, null));
+    } else if (roll < 0.96) {
+      // Text: insert (sometimes an astral code point) or delete a range (MR-10).
+      const shape = pick(known);
+      const length = doc.textIndex(shape, doc.textAnchor(shape, Infinity));
+      const at = Math.floor(random() * (length + 1));
+      if (random() < 0.7 || length === 0) {
+        doc.insertText(shape, at, pick(['a', 'bc', 'xyz', '😀', 'é']));
+      } else {
+        doc.deleteText(shape, at, 1 + Math.floor(random() * 3));
+      }
     } else {
       doc.setMeta(pick(['title', 'grid']), Math.floor(random() * 5));
     }
