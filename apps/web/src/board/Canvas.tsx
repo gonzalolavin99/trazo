@@ -18,6 +18,7 @@ interface Props {
   readonly onPointerUp?: React.PointerEventHandler<SVGSVGElement>;
   readonly onPointerCancel?: React.PointerEventHandler<SVGSVGElement>;
   readonly onDoubleClick?: React.MouseEventHandler<SVGSVGElement>;
+  readonly onPointerLeave?: React.PointerEventHandler<SVGSVGElement>;
   readonly svgRef?: React.Ref<SVGSVGElement>;
   /** Drives the cursor (see app.css). */
   readonly cursor?: string;

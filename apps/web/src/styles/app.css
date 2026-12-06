@@ -208,3 +208,36 @@ button.primary:disabled {
 .canvas rect.sticky {
   filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.15));
 }
+
+.presence {
+  pointer-events: none;
+}
+
+.remote-selection {
+  fill: none;
+  stroke: currentColor;
+  stroke-dasharray: 6 3;
+}
+
+.remote-label {
+  fill: currentColor;
+  font-weight: 600;
+}
+
+.remote-cursor path,
+.remote-cursor rect {
+  fill: currentColor;
+  stroke: white;
+  stroke-width: 1;
+}
+
+.remote-cursor text {
+  fill: white;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .remote-cursor {
+    transition: transform 60ms linear;
+  }
+}

@@ -33,6 +33,7 @@ export const t = {
     sticky: 'Sticky note',
   },
   editText: 'Edit text',
+  presence: { typing: (name: string) => `${name} is typing…` },
   zoomReset: 'Reset zoom to 100%',
   undo: 'Undo',
   redo: 'Redo',

@@ -14,6 +14,8 @@ import { OfflineStorage } from '../offline/storage';
 import type { SyncStatus } from './client';
 import { SyncClient } from './client';
 import type { Identity } from './identity';
+import type { PresenceFields } from './presence';
+import { PresenceSender, PresenceStore } from './presence';
 
 interface Params {
   readonly url: string;
@@ -55,6 +57,10 @@ async function openDoc(
 export function useSync({ url, boardId, token, identity, newReplicaId, random }: Params) {
   const [store, setStore] = useState<BoardStore | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ kind: 'connecting', pending: 0 });
+  const [live, setLive] = useState<{
+    readonly presence: PresenceStore;
+    readonly updatePresence: (fields: PresenceFields) => void;
+  } | null>(null);
 
   useEffect(() => {
     if (token === undefined) return;
@@ -90,6 +96,24 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
       const saveIfHidden = () => {
         if (document.visibilityState === 'hidden') save();
       };
+      const presence = new PresenceStore();
+      const sender = new PresenceSender((fields) => {
+        const { selection, ...rest } = fields;
+        client.sendPresence(
+          selection === undefined ? rest : { ...rest, selection: [...selection] },
+        );
+      });
+      const offMessages = client.onMessage((message) => {
+        if (message.type === 'welcome') {
+          // A (re)connection: peers will announce themselves again, and so do we.
+          presence.clear();
+          sender.resend();
+        }
+        presence.handle(message);
+      });
+      const expiry = setInterval(() => {
+        presence.expire();
+      }, 5000);
       const offStatus = client.onStatus(setStatus);
       const offDoc = client.onDoc((next) => {
         setStore(new BoardStore(next));
@@ -98,12 +122,22 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
       window.addEventListener('pagehide', save);
       persistence?.start();
       client.start();
+      sender.start();
       setStore(new BoardStore(doc));
+      setLive({
+        presence,
+        updatePresence: (fields) => {
+          sender.update(fields);
+        },
+      });
       teardown = () => {
         document.removeEventListener('visibilitychange', saveIfHidden);
         window.removeEventListener('pagehide', save);
         offStatus();
         offDoc();
+        offMessages();
+        clearInterval(expiry);
+        sender.stop();
         client.stop();
         persistence?.stop();
         void (persistence?.save() ?? Promise.resolve()).finally(() => {
@@ -117,6 +151,7 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
       effect.cancelled = true;
       teardown?.();
       setStore(null);
+      setLive(null);
     };
   }, [url, boardId, token, identity, newReplicaId, random]);
 
@@ -128,5 +163,5 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
     };
   }, [store]);
 
-  return { store, status };
+  return { store, status, live };
 }

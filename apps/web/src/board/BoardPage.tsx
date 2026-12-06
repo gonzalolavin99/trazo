@@ -11,6 +11,7 @@ import {
 import { t } from '../i18n/en';
 import { loadIdentity, syncUrl } from '../sync/identity';
 import type { SyncStatus } from '../sync/client';
+import type { PresenceFields, PresenceStore } from '../sync/presence';
 import { useSync } from '../sync/useSync';
 import { resolveAccess } from './access';
 import type { Camera } from './camera';
@@ -20,6 +21,7 @@ import type { Target } from './interaction';
 import { Interaction, TOOLS } from './interaction';
 import { TOOL_KEYS, commandFor, isTypingTarget } from './keymap';
 import { cryptoRandom, newReplicaId } from './replica';
+import { RemotePresence } from './RemotePresence';
 import { SelectionOverlay } from './SelectionOverlay';
 import { StatusBadge } from './StatusBadge';
 import type { BoardStore } from './store';
@@ -27,7 +29,7 @@ import { TextEditor } from './TextEditor';
 import type { Handle } from './transform';
 import { aabb, boundsOf } from './transform';
 import type { Point } from './tools';
-import { toBoard } from './tools';
+import { round, toBoard } from './tools';
 
 /** What the pointer went down on, read from data attributes set by the renderers. */
 function targetOf(el: EventTarget | null): Target {
@@ -41,7 +43,7 @@ function targetOf(el: EventTarget | null): Target {
 export function BoardPage({ boardId }: { readonly boardId: string }) {
   const access = useMemo(() => resolveAccess(boardId, location, localStorage), [boardId]);
   const identity = useMemo(() => loadIdentity(localStorage, cryptoRandom), []);
-  const { store, status } = useSync({
+  const { store, status, live } = useSync({
     url: syncUrl(location, import.meta.env.VITE_SYNC_URL as string | undefined),
     boardId,
     token: access?.token,
@@ -56,23 +58,33 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
       </p>
     );
   }
-  if (!store) {
+  if (!store || !live) {
     return (
       <p className="board-message" role="status">
         {t.loading}
       </p>
     );
   }
-  return <BoardView store={store} status={status} role={access.role} />;
+  return (
+    <BoardView
+      store={store}
+      status={status}
+      role={access.role}
+      presence={live.presence}
+      updatePresence={live.updatePresence}
+    />
+  );
 }
 
 interface BoardViewProps {
   readonly store: BoardStore;
   readonly status: SyncStatus;
   readonly role: 'edit' | 'view';
+  readonly presence: PresenceStore;
+  readonly updatePresence: (fields: PresenceFields) => void;
 }
 
-function BoardView({ store, status, role }: BoardViewProps) {
+function BoardView({ store, status, role, presence, updatePresence }: BoardViewProps) {
   const interaction = useMemo(() => new Interaction(store, { tool: 'rect' }), [store]);
   useEffect(() => {
     interaction.attach();
@@ -81,6 +93,12 @@ function BoardView({ store, status, role }: BoardViewProps) {
     };
   }, [interaction]);
   const ui = useSyncExternalStore(interaction.subscribe, interaction.getState);
+  useEffect(() => {
+    updatePresence({ selection: ui.selection });
+  }, [ui.selection, updatePresence]);
+  useEffect(() => {
+    updatePresence({ typing: ui.editing });
+  }, [ui.editing, updatePresence]);
 
   const undo = useMemo(() => new UndoManager(store.doc), [store]);
   useEffect(() => {
@@ -255,7 +273,9 @@ function BoardView({ store, status, role }: BoardViewProps) {
       setCamera((c) => panBy(c, e.clientX - from.x, e.clientY - from.y));
       return;
     }
-    interaction.move(boardPoint(e.clientX, e.clientY), mods(e));
+    const p = boardPoint(e.clientX, e.clientY);
+    updatePresence({ cursor: { x: round(p.x), y: round(p.y) } });
+    interaction.move(p, mods(e));
   };
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     if (pan.current) {
@@ -352,7 +372,11 @@ function BoardView({ store, status, role }: BoardViewProps) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onPointerLeave={() => {
+          updatePresence({ cursor: null });
+        }}
       >
+        <RemotePresence store={store} presence={presence} zoom={camera.zoom} />
         <SelectionOverlay
           frame={ui.frame}
           draft={ui.draft}
