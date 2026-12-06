@@ -1,0 +1,22 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For convergence bugs, paste the fuzz seed and path (`FC_SEED=…`).
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Browser / OS / commit

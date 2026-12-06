@@ -1,0 +1,25 @@
+name: Backlog task
+description: A task from docs/PLAN.md §13 or a new one proposed for it
+labels: [task]
+body:
+  - type: input
+    id: id
+    attributes:
+      label: Task id
+      placeholder: TZ-xx
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and plan section
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on
