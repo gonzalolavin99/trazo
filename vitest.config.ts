@@ -5,12 +5,20 @@ export default defineConfig({
     projects: [
       { test: { name: 'crdt', include: ['packages/crdt/src/**/*.test.ts'] } },
       { test: { name: 'protocol', include: ['packages/protocol/src/**/*.test.ts'] } },
+      {
+        test: {
+          name: 'server',
+          include: ['apps/server/test/**/*.test.ts'],
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
+        },
+      },
       { test: { name: 'sim', include: ['packages/sim/src/**/*.test.ts'], testTimeout: 60_000 } },
     ],
     passWithNoTests: true,
     coverage: {
       provider: 'v8',
-      include: ['packages/*/src/**/*.ts'],
+      include: ['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'],
       exclude: ['**/*.test.ts', '**/index.ts', '**/testing.ts'],
       // docs/PLAN.md §11: the engine is held to a higher bar than the rest.
       thresholds: { 'packages/crdt/src/**': { lines: 95, branches: 90 } },

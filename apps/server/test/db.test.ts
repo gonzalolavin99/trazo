@@ -1,0 +1,46 @@
+import { sql } from 'kysely';
+import { afterAll, describe, expect, it } from 'vitest';
+import { migrateToLatest } from '../src/db';
+import { createTestDb } from './db';
+
+const t = await createTestDb({ migrate: false });
+afterAll(() => t.drop());
+
+describe('migrations', () => {
+  it('apply from an empty database and are idempotent', async () => {
+    expect(await migrateToLatest(t.db)).toEqual(['0001_init']);
+    expect(await migrateToLatest(t.db)).toEqual([]);
+    const { rows } = await sql<{ table_name: string }>`
+      select table_name from information_schema.tables
+      where table_schema = 'public' and table_name not like 'kysely_%' order by table_name`.execute(
+      t.db,
+    );
+    expect(rows.map((r) => r.table_name)).toEqual(['boards', 'ops', 'replicas', 'snapshots']);
+  });
+
+  it('reads int8 columns as numbers and enforces the op primary key', async () => {
+    await t.db
+      .insertInto('boards')
+      .values({
+        id: 'board_0001',
+        edit_token_hash: Buffer.alloc(32),
+        view_token_hash: Buffer.alloc(32),
+      })
+      .execute();
+    const op = {
+      board_id: 'board_0001',
+      replica: 'r',
+      counter: 1,
+      lamport: 2 ** 40,
+      kind: 'delete',
+      payload: JSON.stringify({ any: 'op' }),
+    };
+    await t.db.insertInto('ops').values(op).execute();
+    const row = await t.db.selectFrom('ops').selectAll().executeTakeFirstOrThrow();
+    expect(row.lamport).toBe(2 ** 40);
+    expect(row.payload).toEqual({ any: 'op' });
+    await expect(t.db.insertInto('ops').values(op).execute()).rejects.toThrow(/duplicate key/);
+    await t.db.deleteFrom('boards').execute();
+    expect(await t.db.selectFrom('ops').selectAll().execute()).toEqual([]); // cascade
+  });
+});

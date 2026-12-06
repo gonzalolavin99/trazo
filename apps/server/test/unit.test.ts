@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { loadEnv } from '../src/env';
+import { shareLinks } from '../src/http/app';
+import { generateBoardId, generateToken, hashToken, tokenMatches } from '../src/tokens';
+
+describe('env', () => {
+  it('applies defaults and parses lists', () => {
+    const env = loadEnv({
+      DATABASE_URL: 'postgres://u:p@h/db',
+      ALLOWED_ORIGINS: 'http://a.test, https://b.test',
+    });
+    expect(env).toMatchObject({ PORT: 8787, HOST: '0.0.0.0', LOG_LEVEL: 'info' });
+    expect(env.ALLOWED_ORIGINS).toEqual(['http://a.test', 'https://b.test']);
+  });
+
+  it('refuses to start with an invalid config, listing every problem', () => {
+    expect(() => loadEnv({ DATABASE_URL: 'mysql://x', PORT: 'abc' })).toThrow(
+      /DATABASE_URL[\s\S]*PORT/,
+    );
+    expect(() => loadEnv({})).toThrow(/DATABASE_URL/);
+  });
+});
+
+describe('tokens', () => {
+  it('are 128-bit base64url values, unique, compared by hash', () => {
+    const token = generateToken();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(generateToken()).not.toBe(token);
+    expect(generateBoardId()).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    const hash = hashToken(token);
+    expect(hash).toHaveLength(32);
+    expect(tokenMatches(token, hash)).toBe(true);
+    expect(tokenMatches(`${token}x`, hash)).toBe(false);
+    expect(tokenMatches(token, hash.subarray(0, 16))).toBe(false);
+  });
+
+  it('builds share links with the token in the fragment', () => {
+    expect(shareLinks('https://trazo.app', 'b1234567', 'E', 'V')).toEqual({
+      editUrl: 'https://trazo.app/b/b1234567#edit=E',
+      viewUrl: 'https://trazo.app/b/b1234567#view=V',
+    });
+  });
+});

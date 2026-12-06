@@ -18,7 +18,9 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:fuzz": "FUZZ_RUNS=5000 vitest run --project sim",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "dev": "pnpm --filter @trazo/server dev",
+    "db:migrate": "pnpm --filter @trazo/server db:migrate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
