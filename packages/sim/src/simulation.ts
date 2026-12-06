@@ -7,7 +7,7 @@
  * sequence of actions.
  */
 import type { Doc, Op, ShapeType } from '@trazo/crdt';
-import { codePoints, createDoc, seededRandom } from '@trazo/crdt';
+import { UndoManager, codePoints, createDoc, seededRandom } from '@trazo/crdt';
 
 /** One step of a simulation. Indices are taken modulo the relevant size. */
 export type Action =
@@ -47,6 +47,7 @@ const WORDS = ['a', 'hi', 'abc', ' ', 'é', '😀', 'x😀y'] as const;
 
 export class Simulation {
   readonly docs: readonly Doc[];
+  readonly #undo: readonly UndoManager[];
   readonly #inFlight: Message[] = [];
   readonly #blocked = new Set<string>();
   readonly #corrupt: SimulationOptions['corruptIncoming'];
@@ -58,6 +59,7 @@ export class Simulation {
     this.docs = Array.from({ length: options.replicas }, (_, i) =>
       createDoc({ replicaId: `r${i}`, random: seededRandom(i + 1) }),
     );
+    this.#undo = this.docs.map((doc) => new UndoManager(doc));
     this.#corrupt = options.corruptIncoming;
   }
 
@@ -174,6 +176,13 @@ export class Simulation {
     const roll = random();
     this.edits++;
 
+    // Undo / redo (MR-13) are local edits like any other.
+    if (roll >= 0.96) {
+      const undo = this.#undo[replica] as UndoManager;
+      if (roll < 0.985) undo.undo();
+      else undo.redo();
+      return;
+    }
     if (shapes.length === 0 || roll < 0.2) {
       doc.create(pick(TYPES), { x: int(1000), y: int(1000), w: 1 + int(200), h: 1 + int(200) });
       return;

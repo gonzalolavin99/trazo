@@ -74,6 +74,12 @@ describe('op schema', () => {
     );
     expect(valid(op({ kind: 'textInsert', shape: '1@a', after: '3@b:12', chars: 'x' }))).toBe(true);
     expect(valid(op({ kind: 'textDelete', shape: '1@a', targets: ['3@b:0', '3@b:1'] }))).toBe(true);
+    // null unsets a known prop (undo of a first write), except z.
+    expect(valid(op({ kind: 'setMany', shape: '1@a', values: { x: null, fill: null } }))).toBe(
+      true,
+    );
+    expect(valid(op({ kind: 'set', shape: '1@a', key: 'z', value: null }))).toBe(false);
+    expect(valid(op({ kind: 'metaSet', key: 'title', value: null }))).toBe(true);
     // The engine splits runs at exactly the protocol's limit.
     expect(MAX_TEXT_RUN).toBe(LIMITS.maxTextChars);
     expect(

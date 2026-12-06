@@ -11,7 +11,7 @@ import type { OpId, ReplicaId, Timestamp } from './ids';
 import { compareTimestamps, isPositiveSafeInteger, isReplicaId, opIdKey } from './ids';
 import type { Json, Op, OpPayload, Point, ShapeId, ShapeType } from './ops';
 import { opShape, opTimestamp, Z_KEY } from './ops';
-import type { CharRef, SnapshotChar } from './text';
+import type { CharId, CharRef, SnapshotChar } from './text';
 import { HEAD, MAX_TEXT_RUN, RgaText, charId, codePoints, parseCharId } from './text';
 import type { VersionVector } from './vv';
 import { EMPTY_VV, vvDiff, vvGet, vvWith } from './vv';
@@ -51,8 +51,36 @@ export interface BoardState {
   readonly shapes: readonly ShapeState[];
 }
 
+/**
+ * What one local op overwrote, captured just before it was applied: the raw
+ * material of undo (PLAN §8.5, MR-13). Only local change events carry it.
+ */
+export type Before =
+  | {
+      readonly kind: 'props';
+      readonly shape: ShapeId;
+      /** Previous value of each written key (undefined: never set). */
+      readonly values: Readonly<Record<string, Json | undefined>>;
+    }
+  | { readonly kind: 'created'; readonly shape: ShapeId }
+  | { readonly kind: 'visibility'; readonly shape: ShapeId; readonly visible: boolean }
+  | { readonly kind: 'meta'; readonly key: string; readonly value: Json | undefined }
+  | { readonly kind: 'inserted'; readonly shape: ShapeId; readonly chars: readonly CharId[] }
+  | {
+      readonly kind: 'deleted';
+      readonly shape: ShapeId;
+      readonly runs: readonly {
+        readonly after: CharRef;
+        readonly text: string;
+        /** Ids the run's chars had, in order (undo maps them to the re-inserted ones). */
+        readonly ids: readonly CharId[];
+      }[];
+    };
+
 export interface ChangeEvent {
   readonly origin: 'local' | 'remote';
+  /** For local events: what each op overwrote, in op order. */
+  readonly before?: readonly Before[];
   /** Ops applied in this change, in application order. */
   readonly ops: readonly Op[];
   /** Shapes whose materialized state may have changed. */
@@ -138,7 +166,9 @@ export class Doc {
   readonly #waitingOn = new Map<string, Set<ReplicaId>>();
 
   readonly #listeners = new Set<ChangeListener>();
-  #tx: { id: string | undefined; ops: Op[]; shapes: Set<ShapeId>; meta: boolean } | undefined;
+  #tx:
+    | { id: string | undefined; ops: Op[]; shapes: Set<ShapeId>; meta: boolean; before: Before[] }
+    | undefined;
 
   constructor(options: DocOptions) {
     if (!isReplicaId(options.replicaId)) throw new TypeError('Invalid replica id');
@@ -200,6 +230,17 @@ export class Doc {
     return this.#shapes.get(id)?.text?.indexOf(anchor) ?? 0;
   }
 
+  /**
+   * Replica that last wrote a property, the visibility (`key` omitted) or,
+   * with `shape` null, a meta key. Undo uses it to touch only its own writes.
+   */
+  lastWriter(shape: ShapeId | null, key?: string): ReplicaId | undefined {
+    if (shape === null) return key === undefined ? undefined : this.#meta.get(key)?.ts.r;
+    const record = this.#shapes.get(shape);
+    if (!record) return undefined;
+    return key === undefined ? record.visible.ts.r : record.props.get(key)?.ts.r;
+  }
+
   /** Current value of one property (including deleted shapes); undefined if never set. */
   getProp(id: ShapeId, key: string): Json | undefined {
     return this.#shapes.get(id)?.props.get(key)?.value;
@@ -249,14 +290,20 @@ export class Doc {
    */
   transact<T>(fn: () => T): T {
     if (this.#tx) return fn();
-    this.#tx = { id: undefined, ops: [], shapes: new Set(), meta: false };
+    this.#tx = { id: undefined, ops: [], shapes: new Set(), meta: false, before: [] };
     try {
       return fn();
     } finally {
       const tx = this.#tx;
       this.#tx = undefined;
       if (tx.ops.length > 0) {
-        this.#emit({ origin: 'local', ops: tx.ops, shapes: tx.shapes, meta: tx.meta });
+        this.#emit({
+          origin: 'local',
+          ops: tx.ops,
+          shapes: tx.shapes,
+          meta: tx.meta,
+          before: tx.before,
+        });
       }
     }
   }
@@ -305,26 +352,45 @@ export class Doc {
    */
   insertText(shape: ShapeId, index: number, text: string): void {
     this.#requireShape(shape);
-    const chars = codePoints(text);
-    if (chars.length === 0) return;
-    this.transact(() => {
-      let after = this.textAnchor(shape, index);
-      for (let i = 0; i < chars.length; i += MAX_TEXT_RUN) {
-        const run = chars.slice(i, i + MAX_TEXT_RUN);
-        const op = this.#local({ kind: 'textInsert', shape, after, chars: run.join('') });
-        after = charId(op.id, run.length - 1);
-      }
-    });
+    this.insertTextAfter(shape, this.textAnchor(shape, index), text);
   }
 
   /** Deletes `count` code points starting at `index`. */
   deleteText(shape: ShapeId, index: number, count: number): void {
     this.#requireShape(shape);
-    const ids = this.#shapes.get(shape)?.text?.idsInRange(index, index + count) ?? [];
-    if (ids.length === 0) return;
+    this.deleteChars(shape, this.#shapes.get(shape)?.text?.idsInRange(index, index + count) ?? []);
+  }
+
+  /**
+   * Inserts `text` right after a char (or HEAD), wherever that char is now.
+   * Returns the ids of the new chars, in order.
+   */
+  insertTextAfter(shape: ShapeId, after: CharRef, text: string): CharId[] {
+    this.#requireShape(shape);
+    const chars = codePoints(text);
+    const ids: CharId[] = [];
+    if (chars.length === 0) return ids;
     this.transact(() => {
-      for (let i = 0; i < ids.length; i += MAX_TEXT_RUN) {
-        this.#local({ kind: 'textDelete', shape, targets: ids.slice(i, i + MAX_TEXT_RUN) });
+      let ref = after;
+      for (let i = 0; i < chars.length; i += MAX_TEXT_RUN) {
+        const run = chars.slice(i, i + MAX_TEXT_RUN);
+        const op = this.#local({ kind: 'textInsert', shape, after: ref, chars: run.join('') });
+        run.forEach((_, k) => ids.push(charId(op.id, k)));
+        ref = charId(op.id, run.length - 1);
+      }
+    });
+    return ids;
+  }
+
+  /** Deletes the given chars that are still visible. */
+  deleteChars(shape: ShapeId, ids: readonly CharId[]): void {
+    this.#requireShape(shape);
+    const text = this.#shapes.get(shape)?.text;
+    const visible = text ? ids.filter((id) => text.isVisible(id)) : [];
+    if (visible.length === 0) return;
+    this.transact(() => {
+      for (let i = 0; i < visible.length; i += MAX_TEXT_RUN) {
+        this.#local({ kind: 'textDelete', shape, targets: visible.slice(i, i + MAX_TEXT_RUN) });
       }
     });
   }
@@ -365,9 +431,11 @@ export class Doc {
     const tx = this.#tx;
     const txId = tx ? (tx.id ??= opIdKey(id)) : undefined;
     const op = { ...payload, id, lamport, ...(txId === undefined ? {} : { tx: txId }) } as Op;
+    const before = this.#before(op);
     const changed = this.#apply(op);
     if (tx) {
       tx.ops.push(op);
+      tx.before.push(before);
       if (changed.shape !== undefined) tx.shapes.add(changed.shape);
       tx.meta ||= changed.meta;
     } else {
@@ -376,9 +444,54 @@ export class Doc {
         ops: [op],
         shapes: new Set(changed.shape === undefined ? [] : [changed.shape]),
         meta: changed.meta,
+        before: [before],
       });
     }
     return op;
+  }
+
+  /** What a local op is about to overwrite (MR-13). */
+  #before(op: Op): Before {
+    switch (op.kind) {
+      case 'create':
+        return { kind: 'created', shape: opIdKey(op.id) };
+      case 'set':
+      case 'setMany': {
+        const props = this.#shape(op.shape).props;
+        const keys = op.kind === 'set' ? [op.key] : Object.keys(op.values);
+        const values: Record<string, Json | undefined> = {};
+        for (const key of keys) {
+          Object.defineProperty(values, key, {
+            value: props.get(key)?.value,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+        return { kind: 'props', shape: op.shape, values };
+      }
+      case 'delete':
+      case 'restore':
+        return {
+          kind: 'visibility',
+          shape: op.shape,
+          visible: this.#shape(op.shape).visible.value,
+        };
+      case 'metaSet':
+        return { kind: 'meta', key: op.key, value: this.#meta.get(op.key)?.value };
+      case 'textInsert':
+        return {
+          kind: 'inserted',
+          shape: op.shape,
+          chars: codePoints(op.chars).map((_, i) => charId(op.id, i)),
+        };
+      case 'textDelete':
+        return {
+          kind: 'deleted',
+          shape: op.shape,
+          runs: this.#shape(op.shape).text?.visibleRuns(op.targets) ?? [],
+        };
+    }
   }
 
   // ───────────────────────────── remote ops ─────────────────────────────

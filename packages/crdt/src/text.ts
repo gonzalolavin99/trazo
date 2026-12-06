@@ -161,6 +161,35 @@ export class RgaText {
     return out;
   }
 
+  /**
+   * The visible chars among `ids`, grouped into runs that were adjacent in
+   * the visible text, each with the visible char before it (or HEAD): enough
+   * to re-insert them where they were (undo of a delete, PLAN §8.5).
+   */
+  visibleRuns(ids: Iterable<CharId>): { after: CharRef; text: string; ids: CharId[] }[] {
+    const wanted = new Set(ids);
+    const runs: { after: CharRef; text: string; ids: CharId[] }[] = [];
+    let before: CharRef = HEAD;
+    let current: { after: CharRef; text: string; ids: CharId[] } | undefined;
+    for (const n of this.#nodes) {
+      if (n.deleted) continue;
+      if (wanted.has(n.id)) {
+        if (!current) runs.push((current = { after: before, text: '', ids: [] }));
+        current.text += n.ch;
+        current.ids.push(n.id);
+      } else {
+        current = undefined;
+      }
+      before = n.id;
+    }
+    return runs;
+  }
+
+  isVisible(id: CharId): boolean {
+    const n = this.#byId.get(id);
+    return n !== undefined && !n.deleted;
+  }
+
   snapshot(): SnapshotChar[] {
     return this.#nodes.map((n) => [n.id, n.ch, n.ts.lamport, n.deleted ? 1 : 0] as const);
   }

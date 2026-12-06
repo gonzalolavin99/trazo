@@ -57,6 +57,8 @@ client                                   server
 2. JSON + schema (`clientMessageSchema`) → else `INVALID_MESSAGE` / `INVALID_OP`. Op schemas are strict (no extra fields), ids and Lamport values are positive safe integers, known props have typed values (coordinates finite, colours `#rrggbb[aa]`/`transparent`/token, `opacity` 0–1, `z` a valid fractional index…), unknown props are bounded JSON (depth ≤ 8, ≤ 10 000 nodes, strings ≤ 10 000 chars).
 3. Semantic checks (server, TZ-13/TZ-25): `op.id.r` equals the connection's replica id; `lamport ≤ serverLamport + 1 000 000`; a counter already stored is accepted only if the payload is identical (retransmit), otherwise `INVALID_OP`; shape count ≤ 20 000 (`LIMIT_EXCEEDED`); rate limits (`RATE_LIMIT`).
 
+`null` as the value of a known prop (other than `z`) unsets it (undo of a first write, MR-13).
+
 Text ops (MR-10): `textInsert.after` is `HEAD` or a char id `<counter>@<replica>:<offset>`; `chars` holds 1–10 000 well-formed code points. `textDelete.targets` holds 1–10 000 char ids. Every referenced char must already be stored on the server or be created earlier in the same message by the same replica.
 
 ## Error codes

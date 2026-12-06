@@ -81,9 +81,17 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - Deleting a frame leaves its children alone (they render top-level); the UI deletes them in the same transaction when the user means it. Restoring the frame regroups them.
 - `frameChildren(state)` lists each frame's children in paint order.
 
+## MR-13 — Undo / redo
+
+- Undo is per replica (per tab), in memory, never persisted. One local change event (one transaction) is one step; a new local action clears the redo stack; at most 200 steps are kept.
+- Each local op records what it overwrote at the moment it was applied (`ChangeEvent.before`): previous LWW values, previous visibility, previous meta value, the ids of inserted chars, the runs of deleted chars with the char before each run.
+- Undoing a step writes **new ops** (history is never rewritten), newest first: previous values via `setMany`, `delete` ↔ `restore`, deletion of the inserted chars, and re-insertion of deleted text as new chars after the same anchor. A property that had no value before is set to `null`, which means "unset" (the protocol accepts `null` for every known prop except `z`).
+- **Own changes only**: a property, visibility flag or meta key whose last writer is another replica is skipped, and the number of skipped parts is reported so the UI can show a notice. A step with nothing left to revert is dropped and the next one is tried. Shapes created by the step are just deleted (their props are not reverted one by one).
+- Re-inserted chars get new ids; the undo manager remembers old → new so older steps still find them.
+- Redo is the undo of the undo, with the same rules.
+
 ## Planned rules
 
-| Id    | Topic                                    | Task  |
-| ----- | ---------------------------------------- | ----- |
-| MR-13 | Undo/redo: inverse ops, own changes only | TZ-10 |
-| MR-14 | Tombstone GC and purged ids              | TZ-24 |
+| Id    | Topic                       | Task  |
+| ----- | --------------------------- | ----- |
+| MR-14 | Tombstone GC and purged ids | TZ-24 |

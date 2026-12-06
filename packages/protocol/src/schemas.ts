@@ -67,7 +67,8 @@ function checkProp(
   path: (string | number)[],
 ): void {
   const schema = Object.hasOwn(KNOWN_PROPS, key) ? KNOWN_PROPS[key] : undefined;
-  if (!schema) return;
+  // null unsets a property (undo of a first write, MR-13); every shape keeps its z.
+  if (!schema || (value === null && key !== Z_KEY)) return;
   const result = schema.safeParse(value);
   if (!result.success) {
     ctx.addIssue({
@@ -130,8 +131,11 @@ const restoreOp = z.strictObject({ ...opBase, kind: z.literal('restore'), shape:
 const metaSetOp = z
   .strictObject({ ...opBase, kind: z.literal('metaSet'), key: propKeySchema, value: jsonSchema })
   .refine(
-    (op) => op.key !== 'title' || (typeof op.value === 'string' && op.value.length <= 200),
-    'title must be a string of at most 200 chars',
+    (op) =>
+      op.key !== 'title' ||
+      op.value === null ||
+      (typeof op.value === 'string' && op.value.length <= 200),
+    'title must be a string of at most 200 chars (or null)',
   );
 
 const textInsertOp = z.strictObject({
