@@ -23,8 +23,8 @@ services:
       - key: TRUST_PROXY
         value: 'true'
       - key: ALLOWED_ORIGINS
-        value: https://trazo-gonzalolavin99s-projects.vercel.app,https://trazo.vercel.app
+        value: https://trazo-rho-five.vercel.app,https://trazo-gonzalolavin99s-projects.vercel.app
       - key: PUBLIC_WEB_URL
-        value: https://trazo.vercel.app
+        value: https://trazo-rho-five.vercel.app
       - key: LOG_LEVEL
         value: info

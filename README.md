@@ -51,6 +51,10 @@ pnpm test:e2e
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Deploy
+
+See [docs/RUNBOOK.md](docs/RUNBOOK.md) (Vercel + Render + Supabase, ADR 0006).
+
 ## License
 
 [MIT](LICENSE) © 2026 Gonzalo Lavín
