@@ -1,0 +1,30 @@
+/** HTTP API + WebSocket sync on one server. */
+import type { FastifyInstance } from 'fastify';
+import type { AppDeps } from './http/app';
+import { buildApp } from './http/app';
+import type { SyncOptions } from './sync/server';
+import { SyncServer } from './sync/server';
+
+export interface TrazoServer {
+  readonly app: FastifyInstance;
+  readonly sync: SyncServer;
+}
+
+export async function createServer(
+  deps: AppDeps,
+  syncOptions: Partial<Omit<SyncOptions, 'db' | 'log' | 'allowedOrigins'>> = {},
+): Promise<TrazoServer> {
+  const app = await buildApp(deps);
+  const sync = new SyncServer({
+    ...syncOptions,
+    db: deps.db,
+    allowedOrigins: deps.env.ALLOWED_ORIGINS,
+    log: app.log,
+  });
+  sync.attach(app.server);
+  // Close WebSockets first, or the HTTP server would wait for them forever.
+  app.addHook('preClose', async () => {
+    await sync.close();
+  });
+  return { app, sync };
+}

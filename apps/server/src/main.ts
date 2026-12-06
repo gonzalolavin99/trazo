@@ -1,11 +1,11 @@
 /** Server entry point. */
 import { createDb } from './db';
 import { loadEnv } from './env';
-import { buildApp } from './http/app';
+import { createServer } from './server';
 
 const env = loadEnv();
 const db = createDb(env.DATABASE_URL);
-const app = await buildApp({ db, env, logger: { level: env.LOG_LEVEL } });
+const { app } = await createServer({ db, env, logger: { level: env.LOG_LEVEL } });
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');

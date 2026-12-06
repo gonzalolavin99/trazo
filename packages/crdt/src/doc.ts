@@ -193,6 +193,12 @@ export class Doc {
     return { meta: registersToRecord(this.#meta), shapes };
   }
 
+  /** An applied op by id, if it is still in the log. */
+  getOp(id: OpId): Op | undefined {
+    const entry = this.#log.get(id.r);
+    return entry && id.c >= entry.base ? entry.ops[id.c - entry.base] : undefined;
+  }
+
   /** Applied ops that a peer with version vector `vv` is missing, in causal order. */
   opsSince(vv: VersionVector): Op[] {
     const out: Op[] = [];

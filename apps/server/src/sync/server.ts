@@ -1,0 +1,362 @@
+/**
+ * WebSocket sync endpoint (docs/PROTOCOL.md, docs/PLAN.md §6–§7).
+ *
+ * One connection = one replica of one board. The server is a replica, relay
+ * and store: it validates, persists, applies and broadcasts ops, and never
+ * transforms them.
+ */
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import type { Op } from '@trazo/crdt';
+import { TooFarBehindError } from '@trazo/crdt';
+import type { ClientMessage, ErrorCode, HelloMessage, ServerMessage } from '@trazo/protocol';
+import {
+  HEARTBEAT_MS,
+  LIMITS,
+  MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
+  decodeClientMessage,
+  encodeMessage,
+} from '@trazo/protocol';
+import type { FastifyBaseLogger } from 'fastify';
+import type { RawData } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import type { Role } from '../boards';
+import { authorize } from '../boards';
+import type { Db } from '../db';
+import type { Rejection } from './room';
+import { Room, SERVER_REPLICA_ID } from './room';
+import { recordAck } from './store';
+
+export const WS_PATH = '/ws';
+
+export interface SyncOptions {
+  readonly db: Db;
+  readonly allowedOrigins: readonly string[];
+  readonly log: FastifyBaseLogger;
+  /** Time allowed between connect and `hello`. */
+  readonly helloTimeoutMs?: number;
+  /** Interval of WebSocket-level pings; a peer missing one round is dropped. */
+  readonly heartbeatMs?: number;
+  /** How long an empty room stays in memory. */
+  readonly roomIdleMs?: number;
+  readonly now?: () => number;
+}
+
+const RETRYABLE: ReadonlySet<ErrorCode> = new Set(['TOO_FAR_BEHIND', 'RATE_LIMIT', 'INTERNAL']);
+
+/** Close codes: 1008 policy violation, 1011 server error, 4xxx application-specific. */
+const CLOSE_CODE: Partial<Record<ErrorCode, number>> = {
+  BAD_TOKEN: 4001,
+  BOARD_NOT_FOUND: 4004,
+  UPGRADE_REQUIRED: 4026,
+  INTERNAL: 1011,
+};
+
+interface Connection {
+  readonly socket: WebSocket;
+  replicaId: string;
+  name: string;
+  color: string;
+  role: Role;
+  room: Room<Connection> | undefined;
+  alive: boolean;
+}
+
+export class SyncServer {
+  readonly #wss: WebSocketServer;
+  readonly #rooms = new Map<string, Promise<Room<Connection>>>();
+  readonly #idleTimers = new Map<string, NodeJS.Timeout>();
+  readonly #heartbeat: NodeJS.Timeout;
+  readonly #connections = new Map<WebSocket, Connection>();
+  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins'>> & {
+    allowedOrigins: ReadonlySet<string>;
+  };
+
+  constructor(options: SyncOptions) {
+    this.#opts = {
+      helloTimeoutMs: 10_000,
+      heartbeatMs: HEARTBEAT_MS,
+      roomIdleMs: 60_000,
+      now: Date.now,
+      ...options,
+      allowedOrigins: new Set(options.allowedOrigins),
+    };
+    this.#wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.maxMessageBytes });
+    this.#heartbeat = setInterval(() => {
+      this.#beat();
+    }, this.#opts.heartbeatMs);
+    this.#heartbeat.unref();
+  }
+
+  /** Number of boards currently loaded in memory. */
+  get loadedRooms(): number {
+    return this.#rooms.size;
+  }
+
+  /** Handles HTTP upgrades on {@link WS_PATH} for the given server. */
+  attach(server: Server): void {
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      if (url.pathname !== WS_PATH) {
+        socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+        return;
+      }
+      // Cross-site WebSocket hijacking protection (ADR 0005). Non-browser clients send no Origin.
+      const origin = req.headers.origin;
+      if (origin !== undefined && !this.#opts.allowedOrigins.has(origin)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+        return;
+      }
+      this.#wss.handleUpgrade(req, socket, head, (ws) => {
+        this.#accept(ws);
+      });
+    });
+  }
+
+  async close(): Promise<void> {
+    clearInterval(this.#heartbeat);
+    for (const timer of this.#idleTimers.values()) clearTimeout(timer);
+    for (const ws of this.#wss.clients) ws.close(1001, 'server shutting down');
+    await new Promise<void>((resolve) => {
+      this.#wss.close(() => {
+        resolve();
+      });
+    });
+    await Promise.allSettled(this.#rooms.values());
+    this.#rooms.clear();
+  }
+
+  // ───────────────────────────── connection lifecycle ─────────────────────────────
+
+  #accept(socket: WebSocket): void {
+    const conn: Connection = {
+      socket,
+      replicaId: '',
+      name: '',
+      color: '',
+      role: 'view',
+      room: undefined,
+      alive: true,
+    };
+    this.#connections.set(socket, conn);
+    const helloTimer = setTimeout(() => {
+      this.#fail(conn, 'INVALID_MESSAGE', 'Expected hello');
+    }, this.#opts.helloTimeoutMs);
+    // Messages are handled one at a time per connection, in arrival order.
+    let chain: Promise<void> = Promise.resolve();
+
+    socket.on('pong', () => {
+      conn.alive = true;
+    });
+    socket.on('message', (data: RawData, isBinary: boolean) => {
+      chain = chain.then(async () => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (isBinary) {
+          this.#fail(conn, 'INVALID_MESSAGE', 'Binary frames are not supported');
+          return;
+        }
+        const frame = Buffer.isBuffer(data)
+          ? data.toString('utf8')
+          : Buffer.concat(data as Buffer[]).toString('utf8');
+        const decoded = decodeClientMessage(frame);
+        if (!decoded.ok) {
+          this.#fail(conn, decoded.code, decoded.error);
+          return;
+        }
+        if (!conn.room) {
+          if (decoded.message.type !== 'hello') {
+            this.#fail(conn, 'INVALID_MESSAGE', 'The first message must be hello');
+            return;
+          }
+          clearTimeout(helloTimer);
+          await this.#hello(conn, decoded.message);
+          return;
+        }
+        await this.#handle(conn, conn.room, decoded.message);
+      });
+      chain = chain.catch((error: unknown) => {
+        this.#opts.log.error({ err: error, board: conn.room?.boardId }, 'sync handler failed');
+        this.#fail(conn, 'INTERNAL', 'Internal error');
+      });
+    });
+    socket.on('close', () => {
+      clearTimeout(helloTimer);
+      this.#connections.delete(socket);
+      this.#leave(conn);
+    });
+    socket.on('error', (error) => {
+      this.#opts.log.warn({ err: error }, 'websocket error');
+    });
+  }
+
+  async #hello(conn: Connection, hello: HelloMessage): Promise<void> {
+    if (hello.protocol < MIN_PROTOCOL_VERSION) {
+      this.#fail(
+        conn,
+        'UPGRADE_REQUIRED',
+        `Protocol ${hello.protocol} is no longer supported; reload the app`,
+      );
+      return;
+    }
+    if (hello.replicaId === SERVER_REPLICA_ID) {
+      this.#fail(conn, 'INVALID_MESSAGE', 'Reserved replica id');
+      return;
+    }
+    const auth = await authorize(this.#opts.db, hello.board, hello.token);
+    if (auth.status === 'not_found') {
+      this.#fail(conn, 'BOARD_NOT_FOUND', 'Board not found');
+      return;
+    }
+    if (auth.status === 'bad_token') {
+      this.#fail(conn, 'BAD_TOKEN', 'Invalid token');
+      return;
+    }
+    const room = await this.#room(hello.board);
+    Object.assign(conn, {
+      replicaId: hello.replicaId,
+      name: hello.name,
+      color: hello.color,
+      role: auth.role,
+      room,
+    });
+
+    await room.run(() => {
+      room.members.add(conn);
+      let missing: Op[];
+      try {
+        missing = room.doc.opsSince(hello.vv);
+      } catch (error) {
+        if (!(error instanceof TooFarBehindError)) throw error;
+        missing = [];
+        // Snapshots are served from TZ-14 on; until then every op stays in the log.
+      }
+      this.#send(conn, {
+        type: 'welcome',
+        protocol: PROTOCOL_VERSION,
+        vv: room.doc.vv,
+        role: auth.role,
+        serverTime: this.#opts.now(),
+      });
+      for (let i = 0; i < missing.length; i += LIMITS.maxOpsPerMessage) {
+        this.#send(conn, { type: 'ops', ops: missing.slice(i, i + LIMITS.maxOpsPerMessage) });
+      }
+    });
+  }
+
+  async #handle(conn: Connection, room: Room<Connection>, message: ClientMessage): Promise<void> {
+    switch (message.type) {
+      case 'hello':
+        this.#fail(conn, 'INVALID_MESSAGE', 'Already joined');
+        return;
+      case 'ops': {
+        if (conn.role !== 'edit') {
+          this.#fail(conn, 'READ_ONLY', 'This link is view-only');
+          return;
+        }
+        const outcome = await room.run(async (): Promise<Rejection | undefined> => {
+          const checked = room.validate(conn.replicaId, message.ops);
+          if ('reject' in checked) return checked.reject;
+          await room.commit(this.#opts.db, checked.ops);
+          if (checked.ops.length > 0)
+            this.#broadcast(room, conn, { type: 'ops', ops: checked.ops });
+          this.#send(conn, { type: 'ack', vv: room.doc.vv });
+          return undefined;
+        });
+        if (outcome) this.#fail(conn, outcome.code, outcome.message);
+        return;
+      }
+      case 'ack':
+        await recordAck(this.#opts.db, room.boardId, conn.replicaId, message.vv);
+        return;
+      case 'presence': {
+        const { type: _type, ...fields } = message;
+        this.#broadcast(room, conn, {
+          type: 'presence',
+          replicaId: conn.replicaId,
+          name: conn.name,
+          color: conn.color,
+          ...fields,
+        });
+        return;
+      }
+      case 'ping':
+        this.#send(
+          conn,
+          message.t === undefined ? { type: 'pong' } : { type: 'pong', t: message.t },
+        );
+        return;
+      case 'pong':
+        return;
+    }
+  }
+
+  #leave(conn: Connection): void {
+    const room = conn.room;
+    if (!room || !room.members.delete(conn)) return;
+    this.#broadcast(room, conn, { type: 'leave', replicaId: conn.replicaId });
+    if (room.members.size === 0) this.#scheduleEviction(room.boardId);
+  }
+
+  // ───────────────────────────── rooms ─────────────────────────────
+
+  #room(boardId: string): Promise<Room<Connection>> {
+    const timer = this.#idleTimers.get(boardId);
+    if (timer) {
+      clearTimeout(timer);
+      this.#idleTimers.delete(boardId);
+    }
+    let room = this.#rooms.get(boardId);
+    if (!room) {
+      room = Room.load<Connection>(this.#opts.db, boardId);
+      this.#rooms.set(boardId, room);
+      room.catch(() => this.#rooms.delete(boardId));
+    }
+    return room;
+  }
+
+  #scheduleEviction(boardId: string): void {
+    this.#idleTimers.set(
+      boardId,
+      setTimeout(() => {
+        this.#idleTimers.delete(boardId);
+        void this.#rooms.get(boardId)?.then((room) => {
+          if (room.members.size === 0) this.#rooms.delete(boardId);
+        });
+      }, this.#opts.roomIdleMs).unref(),
+    );
+  }
+
+  // ───────────────────────────── sending ─────────────────────────────
+
+  #send(conn: Connection, message: ServerMessage): void {
+    if (conn.socket.readyState === WebSocket.OPEN) conn.socket.send(encodeMessage(message));
+  }
+
+  #broadcast(room: Room<Connection>, except: Connection, message: ServerMessage): void {
+    const frame = encodeMessage(message);
+    for (const member of room.members) {
+      if (member !== except && member.socket.readyState === WebSocket.OPEN)
+        member.socket.send(frame);
+    }
+  }
+
+  /** Sends an error; non-retryable and connection-level errors close the socket. */
+  #fail(conn: Connection, code: ErrorCode, message: string): void {
+    const retryable = RETRYABLE.has(code);
+    this.#send(conn, { type: 'error', code, message, retryable });
+    conn.socket.close(CLOSE_CODE[code] ?? 1008, code);
+  }
+
+  /** Drops peers that did not answer the previous ping (dead TCP connections). */
+  #beat(): void {
+    for (const conn of this.#connections.values()) {
+      if (!conn.alive) {
+        conn.socket.terminate();
+        continue;
+      }
+      conn.alive = false;
+      conn.socket.ping();
+    }
+  }
+}

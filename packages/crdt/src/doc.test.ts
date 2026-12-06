@@ -271,6 +271,17 @@ describe('Doc — sync', () => {
     expect(a.opsSince({ a: 1 }).every((o) => !(o.id.r === 'a' && o.id.c === 1))).toBe(true);
   });
 
+  it('looks up applied ops by id', () => {
+    const a = makeDoc('a');
+    a.setMeta('k', 1);
+    a.setMeta('k', 2);
+    expect(a.getOp({ r: 'a', c: 2 })).toMatchObject({ kind: 'metaSet', value: 2 });
+    expect(a.getOp({ r: 'a', c: 3 })).toBeUndefined();
+    expect(a.getOp({ r: 'b', c: 1 })).toBeUndefined();
+    const restored = Doc.fromSnapshot(a.snapshot(), { replicaId: 'a', random: () => 0 });
+    expect(restored.getOp({ r: 'a', c: 1 })).toBeUndefined();
+  });
+
   it('throws BufferOverflowError when too many ops wait for dependencies', () => {
     const a = makeDoc('a');
     for (let i = 0; i < 5; i++) a.setMeta('n', i);
