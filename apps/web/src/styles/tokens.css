@@ -1,0 +1,93 @@
+/* Design tokens (docs/PLAN.md §8.6). Components use these variables only. */
+:root {
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.9375rem;
+  --font-size-lg: 1.25rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+
+  --color-bg: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-text: #1d1d1f;
+  --color-text-muted: #5f6368;
+  --color-border: #d9d9d6;
+  --color-accent: #3157d5;
+  --color-accent-text: #ffffff;
+  --color-selection: #3157d5;
+  --color-canvas: #fcfcfb;
+  --color-grid: #ececea;
+  --color-danger: #c62828;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #161617;
+    --color-surface: #1f1f21;
+    --color-text: #ececec;
+    --color-text-muted: #a1a1a6;
+    --color-border: #3a3a3d;
+    --color-accent: #7c9cff;
+    --color-accent-text: #0d0d0e;
+    --color-selection: #7c9cff;
+    --color-canvas: #1a1a1c;
+    --color-grid: #262628;
+    --color-danger: #ff6b6b;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -19,8 +19,9 @@
     "test:coverage": "vitest run --coverage",
     "test:fuzz": "FUZZ_RUNS=5000 vitest run --project sim",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "dev": "pnpm --filter @trazo/server dev",
-    "db:migrate": "pnpm --filter @trazo/server db:migrate"
+    "dev": "pnpm --parallel --filter @trazo/server --filter @trazo/web dev",
+    "db:migrate": "pnpm --filter @trazo/server db:migrate",
+    "build": "pnpm --filter @trazo/web build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -28,6 +29,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.0.0",
     "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "fast-check": "^4.11.0",
     "globals": "^16.0.0",
     "prettier": "^3.10.2",

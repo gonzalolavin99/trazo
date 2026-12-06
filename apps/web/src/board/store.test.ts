@@ -1,0 +1,64 @@
+import { Doc, seededRandom } from '@trazo/crdt';
+import { describe, expect, it, vi } from 'vitest';
+import { BoardStore } from './store';
+
+const doc = (r = 'a') => new Doc({ replicaId: r, random: seededRandom(1) });
+
+describe('BoardStore', () => {
+  it('notifies only the listeners of the shapes that changed', () => {
+    const store = new BoardStore(doc());
+    const s1 = store.doc.create('rect', { x: 0 });
+    const s2 = store.doc.create('rect', { x: 0 });
+    const l1 = vi.fn();
+    const l2 = vi.fn();
+    const order = vi.fn();
+    store.subscribeShape(s1, l1);
+    store.subscribeShape(s2, l2);
+    store.subscribeOrder(order);
+
+    const before = store.getShape(s1);
+    expect(store.getShape(s1)).toBe(before); // cached: stable identity for React
+    store.doc.set(s1, 'x', 5);
+    expect(l1).toHaveBeenCalledTimes(1);
+    expect(l2).not.toHaveBeenCalled();
+    expect(order).not.toHaveBeenCalled(); // z and visibility unchanged
+    expect(store.getShape(s1)?.props.x).toBe(5);
+    expect(store.getShape(s1)).not.toBe(before);
+  });
+
+  it('keeps the paint order up to date for creates, deletes and z changes', () => {
+    const store = new BoardStore(doc());
+    const order = vi.fn();
+    store.subscribeOrder(order);
+    const s1 = store.doc.create('rect', {});
+    const s2 = store.doc.create('rect', {});
+    expect(store.getOrder()).toEqual([s1, s2]);
+    store.doc.set(s1, 'z', store.doc.zBetween(store.doc.getShape(s2)?.z ?? null, null));
+    expect(store.getOrder()).toEqual([s2, s1]);
+    store.doc.delete(s2);
+    expect(store.getOrder()).toEqual([s1]);
+    expect(order).toHaveBeenCalledTimes(4);
+  });
+
+  it('applies remote changes and meta updates', () => {
+    const remote = doc('b');
+    const id = remote.create('ellipse', { x: 1 });
+    remote.setMeta('title', 'Shared');
+    const store = new BoardStore(doc());
+    const meta = vi.fn();
+    store.subscribeMeta(meta);
+    store.doc.applyRemote(remote.opsSince({}));
+    expect(store.getOrder()).toEqual([id]);
+    expect(store.getMeta()).toEqual({ title: 'Shared' });
+    expect(meta).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening after dispose', () => {
+    const store = new BoardStore(doc());
+    const order = vi.fn();
+    store.subscribeOrder(order);
+    store.dispose();
+    store.doc.create('rect', {});
+    expect(order).not.toHaveBeenCalled();
+  });
+});

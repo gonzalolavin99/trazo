@@ -1,0 +1,75 @@
+/**
+ * Capability tokens arrive in the URL fragment (`#edit=…` / `#view=…`, ADR 0005).
+ * They are kept on this device and removed from the address bar so they don't
+ * end up in screenshots or browser sync of the visible URL.
+ */
+export type Role = 'edit' | 'view';
+
+export interface Access {
+  readonly role: Role;
+  readonly token: string;
+}
+
+const key = (boardId: string) => `trazo:access:${boardId}`;
+const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function parseFragment(hash: string): Access | undefined {
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  for (const role of ['edit', 'view'] as const) {
+    const token = params.get(role);
+    if (token !== null && TOKEN.test(token)) return { role, token };
+  }
+  return undefined;
+}
+
+/** Reads the token from the fragment (and stores it) or from storage. */
+export function resolveAccess(
+  boardId: string,
+  location: Location,
+  storage: Storage,
+): Access | undefined {
+  const fromUrl = parseFragment(location.hash);
+  if (fromUrl) {
+    const stored = loadAccess(boardId, storage);
+    // Never downgrade an edit token we already have to a view token.
+    if (!(stored?.role === 'edit' && fromUrl.role === 'view'))
+      storage.setItem(key(boardId), JSON.stringify(fromUrl));
+    history.replaceState(null, '', location.pathname + location.search);
+    return stored?.role === 'edit' ? stored : fromUrl;
+  }
+  return loadAccess(boardId, storage);
+}
+
+function loadAccess(boardId: string, storage: Storage): Access | undefined {
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(key(boardId)) ?? 'null');
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const { role, token } = parsed as Record<string, unknown>;
+    return (role === 'edit' || role === 'view') && typeof token === 'string' && TOKEN.test(token)
+      ? { role, token }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Share links for a board created on this device. */
+export function rememberLinks(
+  boardId: string,
+  links: { editUrl: string; viewUrl: string },
+  storage: Storage,
+): void {
+  storage.setItem(`trazo:links:${boardId}`, JSON.stringify(links));
+}
+
+export function loadLinks(
+  boardId: string,
+  storage: Storage,
+): { editUrl: string; viewUrl: string } | undefined {
+  try {
+    return (JSON.parse(storage.getItem(`trazo:links:${boardId}`) ?? 'null') ?? undefined) as
+      { editUrl: string; viewUrl: string } | undefined;
+  } catch {
+    return undefined;
+  }
+}
