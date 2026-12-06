@@ -1,0 +1,17 @@
+{
+  "name": "@trazo/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wire messages, schemas and limits shared by trazo server and web",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@trazo/crdt": "workspace:*"
+  }
+}
