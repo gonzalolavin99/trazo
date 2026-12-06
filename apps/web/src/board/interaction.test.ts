@@ -158,6 +158,51 @@ describe('Interaction', () => {
     expect(ui.getState().frame?.x).toBe(33);
   });
 
+  it('a click with the sticky tool creates a note and starts editing it', () => {
+    const { doc, ui } = setup();
+    ui.setTool('sticky');
+    ui.down({ x: 300, y: 300 }, canvas);
+    ui.up({ x: 300, y: 300 });
+    const id = ui.getState().editing ?? '';
+    expect(doc.getShape(id)).toMatchObject({
+      type: 'sticky',
+      props: { x: 200, y: 200, w: 200, h: 200, fill: '#fde68a' },
+    });
+    expect(ui.getState()).toMatchObject({ tool: 'select', selection: [id] });
+  });
+
+  it('empty text shapes disappear when editing stops; sticky notes stay', () => {
+    const { doc, ui } = setup();
+    ui.setTool('text');
+    ui.down({ x: 0, y: 0 }, canvas);
+    ui.up({ x: 0, y: 0 });
+    const text = ui.getState().editing ?? '';
+    ui.down({ x: 900, y: 900 }, canvas); // clicking elsewhere ends editing
+    expect(ui.getState().editing).toBeNull();
+    expect(doc.isVisible(text)).toBe(false);
+
+    ui.setTool('sticky');
+    ui.down({ x: 0, y: 0 }, canvas);
+    ui.up({ x: 0, y: 0 });
+    const note = ui.getState().editing ?? '';
+    ui.stopEditing();
+    expect(doc.isVisible(note)).toBe(true);
+  });
+
+  it('Enter edits a single selected text shape; other shapes cannot be edited', () => {
+    const { doc, ui, a } = setup();
+    const note = doc.create('sticky', {});
+    ui.select([note]);
+    ui.editSelection();
+    expect(ui.getState().editing).toBe(note);
+    ui.stopEditing();
+    ui.edit(a);
+    expect(ui.getState().editing).toBeNull();
+    ui.setCanEdit(false);
+    ui.edit(note);
+    expect(ui.getState().editing).toBeNull();
+  });
+
   it('follows remote edits and drops shapes deleted elsewhere from the selection', () => {
     const { doc, ui, a, b } = setup();
     const remote = new Doc({ replicaId: 'b', random: seededRandom(2) });

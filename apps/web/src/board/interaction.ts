@@ -25,8 +25,21 @@ import {
   translatePatch,
 } from './transform';
 
-export type Tool = 'select' | 'hand' | 'rect' | 'ellipse' | 'line';
-export const TOOLS: readonly Tool[] = ['select', 'hand', 'rect', 'ellipse', 'line'];
+export type Tool = 'select' | 'hand' | 'rect' | 'ellipse' | 'line' | 'text' | 'sticky';
+export const TOOLS: readonly Tool[] = [
+  'select',
+  'hand',
+  'rect',
+  'ellipse',
+  'line',
+  'text',
+  'sticky',
+];
+
+type CreateTool = 'rect' | 'ellipse' | 'line' | 'text' | 'sticky';
+
+/** Shapes whose text is edited in place (double-click or Enter). */
+export const TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'sticky']);
 
 export interface Modifiers {
   readonly shift?: boolean;
@@ -39,7 +52,7 @@ export type Target =
   | { readonly kind: 'handle'; readonly handle: Handle | 'rotate' };
 
 export type Draft =
-  | { readonly tool: 'rect' | 'ellipse'; readonly box: Box }
+  | { readonly tool: 'rect' | 'ellipse' | 'text' | 'sticky'; readonly box: Box }
   | { readonly tool: 'line'; readonly a: Point; readonly b: Point };
 
 export interface InteractionState {
@@ -51,10 +64,12 @@ export interface InteractionState {
   readonly marquee: Box | null;
   /** The gesture in progress, for cursors. */
   readonly gesture: Gesture['kind'] | null;
+  /** Shape whose text is being edited. */
+  readonly editing: ShapeId | null;
 }
 
 type Gesture =
-  | { kind: 'create'; tool: 'rect' | 'ellipse' | 'line'; start: Point }
+  | { kind: 'create'; tool: CreateTool; start: Point }
   | { kind: 'move'; start: Point; ids: readonly ShapeId[]; moved: boolean }
   | { kind: 'marquee'; start: Point; base: readonly ShapeId[] }
   | { kind: 'resize'; handle: Handle; from: Frame; ids: readonly ShapeId[] }
@@ -79,6 +94,7 @@ export class Interaction {
     draft: null,
     marquee: null,
     gesture: null,
+    editing: null,
   };
   #gesture: Gesture | null = null;
   #canEdit = true;
@@ -127,6 +143,7 @@ export class Interaction {
 
   setTool(tool: Tool): void {
     this.cancel();
+    this.stopEditing();
     this.#update({ tool, ...(tool === 'select' ? {} : { selection: [] }) });
   }
 
@@ -134,6 +151,12 @@ export class Interaction {
 
   down(p: Point, target: Target, mods: Modifiers = {}): void {
     if (this.#gesture) this.cancel();
+    if (
+      this.#state.editing !== null &&
+      !(target.kind === 'shape' && target.id === this.#state.editing)
+    ) {
+      this.stopEditing();
+    }
     const { tool } = this.#state;
     if (tool === 'hand') return;
     if (tool !== 'select') {
@@ -239,6 +262,7 @@ export class Interaction {
       if (id) {
         this.#update({ tool: 'select' });
         this.select([id]);
+        if (g.tool === 'text' || g.tool === 'sticky') this.edit(id);
       }
       return;
     }
@@ -259,6 +283,35 @@ export class Interaction {
   }
 
   // ───────────────────────────── commands ─────────────────────────────
+
+  /** Starts editing a text or sticky shape in place. */
+  edit(id: ShapeId): void {
+    const shape = this.#store.doc.getShape(id);
+    if (!this.#canEdit || !shape || !TEXT_TYPES.has(shape.type) || !this.#store.doc.isVisible(id)) {
+      return;
+    }
+    this.cancel();
+    this.#update({ editing: id, tool: 'select' });
+    this.select([id]);
+  }
+
+  /** Leaves text editing; an empty text shape is removed (sticky notes stay). */
+  stopEditing(): void {
+    const id = this.#state.editing;
+    if (id === null) return;
+    this.#update({ editing: null });
+    const doc = this.#store.doc;
+    const shape = doc.getShape(id);
+    if (shape?.type === 'text' && doc.isVisible(id) && doc.getText(id).trim() === '') {
+      doc.delete(id);
+    }
+  }
+
+  /** Enter on a single selected text or sticky shape. */
+  editSelection(): void {
+    const [only, ...rest] = this.#visibleSelection();
+    if (only !== undefined && rest.length === 0) this.edit(only);
+  }
 
   select(ids: readonly ShapeId[]): void {
     const same =
@@ -361,6 +414,28 @@ export class Interaction {
       });
     }
     const { box } = draft;
+    if (draft.tool === 'text' || draft.tool === 'sticky') {
+      // A click (or a tiny drag) creates a default-sized shape: a sticky note
+      // centered on the pointer, a text box starting at it.
+      const small = box.w < MIN_CREATE_SIZE * 4 || box.h < MIN_CREATE_SIZE * 4;
+      const sticky = draft.tool === 'sticky';
+      const size = sticky ? STICKY_SIZE : TEXT_SIZE;
+      const placed = small
+        ? sticky
+          ? { x: box.x - size.w / 2, y: box.y - size.h / 2, ...size }
+          : { x: box.x, y: box.y - size.h / 2, ...size }
+        : box;
+      return this.#store.doc.create(draft.tool, {
+        x: round(placed.x),
+        y: round(placed.y),
+        w: round(placed.w),
+        h: round(placed.h),
+        fontSize: 20,
+        ...(draft.tool === 'sticky'
+          ? STICKY_STYLE
+          : { fill: 'transparent', stroke: 'transparent' }),
+      });
+    }
     if (box.w < MIN_CREATE_SIZE || box.h < MIN_CREATE_SIZE) return;
     return this.#store.doc.create(draft.tool, {
       x: round(box.x),
@@ -396,7 +471,11 @@ export class Interaction {
   }
 }
 
-function draftOf(tool: 'rect' | 'ellipse' | 'line', a: Point, b: Point, shift: boolean): Draft {
+const TEXT_SIZE = { w: 240, h: 32 } as const;
+const STICKY_SIZE = { w: 200, h: 200 } as const;
+const STICKY_STYLE = { fill: '#fde68a', stroke: 'transparent' } as const;
+
+function draftOf(tool: CreateTool, a: Point, b: Point, shift: boolean): Draft {
   if (tool !== 'line') return { tool, box: boxFromDrag(a, b, shift) };
   if (!shift) return { tool, a, b };
   // Shift snaps lines to 45° steps.

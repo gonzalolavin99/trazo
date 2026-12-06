@@ -17,9 +17,12 @@ interface Props {
   readonly onPointerMove?: React.PointerEventHandler<SVGSVGElement>;
   readonly onPointerUp?: React.PointerEventHandler<SVGSVGElement>;
   readonly onPointerCancel?: React.PointerEventHandler<SVGSVGElement>;
+  readonly onDoubleClick?: React.MouseEventHandler<SVGSVGElement>;
   readonly svgRef?: React.Ref<SVGSVGElement>;
   /** Drives the cursor (see app.css). */
   readonly cursor?: string;
+  /** Shape whose text is being edited in place. */
+  readonly editing?: string | null;
 }
 
 /** The board: an SVG with every visible shape in paint order (PLAN §8.1). */
@@ -29,6 +32,7 @@ export function Canvas({
   children,
   svgRef,
   cursor,
+  editing = null,
   ...handlers
 }: Props) {
   const order = useShapeOrder(store);
@@ -46,7 +50,7 @@ export function Canvas({
         transform={`translate(${-camera.x * camera.zoom} ${-camera.y * camera.zoom}) scale(${camera.zoom})`}
       >
         {order.map((id) => (
-          <ShapeView key={id} store={store} id={id} />
+          <ShapeView key={id} store={store} id={id} editing={id === editing} />
         ))}
         {children}
       </g>

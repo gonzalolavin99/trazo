@@ -12,6 +12,9 @@ describe('keymap', () => {
     expect(key('r')).toEqual({ kind: 'tool', tool: 'rect' });
     expect(key('V')).toEqual({ kind: 'tool', tool: 'select' });
     expect(key('l')).toEqual({ kind: 'tool', tool: 'line' });
+    expect(key('t')).toEqual({ kind: 'tool', tool: 'text' });
+    expect(key('s')).toEqual({ kind: 'tool', tool: 'sticky' });
+    expect(key('Enter')).toEqual({ kind: 'edit' });
     expect(key('r', { ctrlKey: true })).toBeNull();
   });
 

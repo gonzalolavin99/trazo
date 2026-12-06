@@ -173,3 +173,38 @@ button.primary:disabled {
 .board-bar button:disabled {
   opacity: 0.5;
 }
+
+.shape-text,
+.text-editor {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 4px 6px;
+  font: inherit;
+  line-height: 1.3;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.shape-text.sticky,
+.text-editor.sticky {
+  padding: 16px;
+  color: #1f2937;
+}
+
+.text-editor {
+  display: block;
+  border: none;
+  outline: 2px solid var(--color-accent);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.canvas rect.sticky {
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.15));
+}

@@ -11,6 +11,7 @@ export type Command =
   | { readonly kind: 'zoomReset' }
   | { readonly kind: 'zoomFit' }
   | { readonly kind: 'undo' }
+  | { readonly kind: 'edit' }
   | { readonly kind: 'redo' };
 
 export interface KeyLike {
@@ -27,6 +28,8 @@ export const TOOL_KEYS: Readonly<Record<Tool, string>> = {
   rect: 'R',
   ellipse: 'O',
   line: 'L',
+  text: 'T',
+  sticky: 'S',
 };
 
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
@@ -47,6 +50,7 @@ export function commandFor(e: KeyLike): Command | null {
   if (mod || e.altKey) return null;
   if (e.key === 'Delete' || e.key === 'Backspace') return { kind: 'delete' };
   if (e.key === 'Escape') return { kind: 'escape' };
+  if (e.key === 'Enter') return { kind: 'edit' };
   if (e.key === '!' || (e.shiftKey && e.key === '1')) return { kind: 'zoomFit' };
   const arrow = ARROWS[e.key];
   if (arrow) {

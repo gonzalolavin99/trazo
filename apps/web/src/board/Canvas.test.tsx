@@ -26,7 +26,9 @@ describe('Canvas', () => {
     expect(r.getAttribute('transform')).toBe('rotate(45 60 45)');
     expect(shapes[1]?.tagName).toBe('ellipse');
     expect(shapes[1]?.getAttribute('rx')).toBe('20');
-    expect(shapes[2]?.getAttribute('stroke-dasharray')).toBe('4 4');
+    // Sticky notes draw their background and their text.
+    expect(shapes[2]?.getAttribute('data-shape-type')).toBe('sticky');
+    expect(shapes[2]?.querySelector('foreignObject .shape-text')).toBeTruthy();
   });
 
   it('updates when the document changes, and ignores invalid prop values', () => {
@@ -46,6 +48,24 @@ describe('Canvas', () => {
       store.doc.delete(rect);
     });
     expect(container.querySelector(`[data-shape-id="${rect}"]`)).toBeNull();
+  });
+
+  it('renders text and hides it while the shape is being edited', () => {
+    const { store, sticky } = seeded();
+    store.doc.insertText(sticky, 0, 'Remember 😀');
+    const { container, rerender } = render(<Canvas store={store} />);
+    expect(container.querySelector('.shape-text')?.textContent).toBe('Remember 😀');
+    rerender(<Canvas store={store} editing={sticky} />);
+    expect(container.querySelector('.shape-text')).toBeNull();
+  });
+
+  it('shows shapes without a renderer as dashed bounds', () => {
+    const { store } = seeded();
+    const frame = store.doc.create('frame', { x: 0, y: 0, w: 5, h: 5 });
+    const { container } = render(<Canvas store={store} />);
+    expect(
+      container.querySelector(`[data-shape-id="${frame}"]`)?.getAttribute('stroke-dasharray'),
+    ).toBe('4 4');
   });
 
   it('renders lines with a wide invisible hit stroke', () => {

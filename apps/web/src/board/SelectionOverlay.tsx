@@ -107,7 +107,9 @@ function DraftView({ draft, px }: { readonly draft: Draft; readonly px: number }
         <ellipse cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={b.w / 2} ry={b.h / 2} {...common} />
       );
     }
-    case 'rect': {
+    case 'rect':
+    case 'text':
+    case 'sticky': {
       const b = draft.box;
       return <rect x={b.x} y={b.y} width={b.w} height={b.h} {...common} />;
     }

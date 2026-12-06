@@ -21,6 +21,7 @@ import { TOOL_KEYS, commandFor, isTypingTarget } from './keymap';
 import { cryptoRandom, newReplicaId } from './replica';
 import { SelectionOverlay } from './SelectionOverlay';
 import { StatusBadge } from './StatusBadge';
+import { TextEditor } from './TextEditor';
 import type { Handle } from './transform';
 import { aabb, boundsOf } from './transform';
 import type { Point } from './tools';
@@ -153,11 +154,15 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
         case 'redo':
           runHistory(command.kind);
           break;
+        case 'edit':
+          interaction.editSelection();
+          break;
         case 'selectAll':
           interaction.selectAll();
           break;
         case 'escape':
           if (interaction.getState().gesture) interaction.cancel();
+          else if (interaction.getState().editing) interaction.stopEditing();
           else interaction.select([]);
           break;
         case 'nudge':
@@ -315,6 +320,12 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
         camera={camera}
         svgRef={svgRef}
         cursor={cursor}
+        editing={ui.editing}
+        onDoubleClick={(e) => {
+          // Pointer capture retargets click events to the <svg>: hit-test the point instead.
+          const target = targetOf(document.elementFromPoint(e.clientX, e.clientY));
+          if (target.kind === 'shape') interaction.edit(target.id);
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -325,8 +336,20 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
           draft={ui.draft}
           marquee={ui.marquee}
           zoom={camera.zoom}
-          showHandles={canEdit && (ui.gesture === null || ui.gesture === 'marquee')}
+          showHandles={
+            canEdit && ui.editing === null && (ui.gesture === null || ui.gesture === 'marquee')
+          }
         />
+        {ui.editing !== null && (
+          <TextEditor
+            key={ui.editing}
+            store={store}
+            id={ui.editing}
+            onDone={() => {
+              interaction.stopEditing();
+            }}
+          />
+        )}
       </Canvas>
     </div>
   );
