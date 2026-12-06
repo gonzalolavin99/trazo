@@ -6,6 +6,7 @@ describe('LamportClock', () => {
     const clock = new LamportClock();
     expect(clock.tick()).toBe(1);
     expect(clock.tick()).toBe(2);
+    expect(clock.value).toBe(2);
     expect(new LamportClock(41).tick()).toBe(42);
   });
 

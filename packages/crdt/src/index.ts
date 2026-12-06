@@ -3,5 +3,6 @@
  * Design: docs/PLAN.md §3–§5. Merge rules: docs/MERGE_RULES.md.
  */
 export * from './clock';
+export * from './fractional-index';
 export * from './ids';
 export * from './vv';

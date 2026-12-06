@@ -19,7 +19,7 @@ function record(): Record<ReplicaId, number> {
 
 /** Counter seen for `replica` (0 if none). */
 export function vvGet(vv: VersionVector, replica: ReplicaId): number {
-  return Object.hasOwn(vv, replica) ? (vv[replica] ?? 0) : 0;
+  return Object.hasOwn(vv, replica) ? (vv[replica] as number) : 0;
 }
 
 /** Whether the op is already included in `vv`. */
@@ -39,7 +39,7 @@ export function vvWith(vv: VersionVector, replica: ReplicaId, counter: number): 
 export function vvMerge(a: VersionVector, b: VersionVector): VersionVector {
   const out = copy(a);
   for (const [r, c] of Object.entries(b)) {
-    if (c > (Object.hasOwn(out, r) ? (out[r] ?? 0) : 0)) out[r] = c;
+    if (c > vvGet(out, r)) out[r] = c;
   }
   return normalize(out);
 }
@@ -122,8 +122,8 @@ function copy(vv: VersionVector): Record<ReplicaId, number> {
 function normalize(vv: Record<ReplicaId, number>): VersionVector {
   const out = record();
   for (const r of Object.keys(vv).sort(compareReplicaIds)) {
-    const c = vv[r];
-    if (c !== undefined && c > 0) out[r] = c;
+    const c = vv[r] as number;
+    if (c > 0) out[r] = c;
   }
   return Object.freeze(out);
 }

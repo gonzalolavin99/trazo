@@ -4,6 +4,7 @@ import {
   compareOpIds,
   compareTimestamps,
   isReplicaId,
+  opIdEquals,
   opIdKey,
   parseOpIdKey,
   replicaIdFromBytes,
@@ -31,6 +32,12 @@ describe('ids', () => {
   it('orders op ids by replica, then counter', () => {
     expect(compareOpIds({ r: 'a', c: 9 }, { r: 'b', c: 1 })).toBeLessThan(0);
     expect(compareOpIds({ r: 'a', c: 1 }, { r: 'a', c: 2 })).toBeLessThan(0);
+  });
+
+  it('compares op ids for equality', () => {
+    expect(opIdEquals({ r: 'a', c: 1 }, { r: 'a', c: 1 })).toBe(true);
+    expect(opIdEquals({ r: 'a', c: 1 }, { r: 'a', c: 2 })).toBe(false);
+    expect(opIdEquals({ r: 'a', c: 1 }, { r: 'b', c: 1 })).toBe(false);
   });
 
   it('round-trips op id keys', () => {
