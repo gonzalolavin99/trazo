@@ -9,6 +9,9 @@
  */
 import type { Json, ShapeId, ShapeLookup, ShapeState } from '@trazo/crdt';
 import { arrowEnds, parentFrameOf } from '@trazo/crdt';
+import type { Arrange } from './arrange';
+import { arrange } from './arrange';
+import { parse, paste, serialize } from './clipboard';
 import { anchorOf, bindTargetAt, childrenOf, frameAt, paintOrder, resolveShape } from './scene';
 import { normalizeStroke, simplify } from './simplify';
 import type { BoardStore } from './store';
@@ -108,6 +111,8 @@ export const DEFAULT_STYLE: Readonly<Record<string, Json>> = {
 /** Board units a freehand point may stray from the simplified stroke (RDP). */
 export const PEN_TOLERANCE = 1;
 const MAX_PATH_POINTS = 10_000;
+/** Board units between a pasted copy and the original. */
+export const PASTE_OFFSET = 16;
 
 export class Interaction {
   readonly #store: BoardStore;
@@ -122,6 +127,8 @@ export class Interaction {
     editing: null,
   };
   #gesture: Gesture | null = null;
+  #lastPaste = '';
+  #pasteCount = 0;
   /** Shapes the current gesture previews (the selection plus frame children). */
   #moving: readonly ShapeId[] = [];
   #canEdit = true;
@@ -391,7 +398,87 @@ export class Interaction {
     this.#commitPreview(true, ids);
   }
 
+  /** Sets style props on every selected shape, as one transaction. */
+  setStyle(values: Readonly<Record<string, Json>>): void {
+    const ids = this.#visibleSelection();
+    if (!this.#canEdit || ids.length === 0) return;
+    this.cancel();
+    const doc = this.#store.doc;
+    doc.transact(() => {
+      for (const id of ids) doc.setMany(id, values);
+    });
+  }
+
+  /** Bring forward / send backward / to front / to back. */
+  arrange(command: Arrange): void {
+    const selected = new Set(this.#withChildren(this.#visibleSelection()));
+    if (!this.#canEdit || selected.size === 0) return;
+    this.cancel();
+    const doc = this.#store.doc;
+    const layers = this.#store.getOrder().map((id) => {
+      const z = doc.getProp(id, 'z');
+      return { id, z: typeof z === 'string' ? z : '' };
+    });
+    const keys = arrange(layers, selected, command, (a, b) => doc.zBetween(a, b));
+    if (keys.size === 0) return;
+    doc.transact(() => {
+      for (const [id, z] of keys) doc.set(id, 'z', z);
+    });
+  }
+
+  /** The selection (frames with their children) as clipboard text, or null. */
+  copy(): string | null {
+    const ids = new Set(this.#withChildren(this.#visibleSelection()));
+    if (ids.size === 0) return null;
+    return serialize(this.#shapes().filter((s) => ids.has(s.id)));
+  }
+
+  /** Pastes clipboard text; returns false when it holds no trazo shapes. */
+  paste(text: string, offset = PASTE_OFFSET): boolean {
+    if (!this.#canEdit) return false;
+    const clip = parse(text);
+    if (!clip) return false;
+    this.cancel();
+    this.stopEditing();
+    // Pasting the same thing again steps further, so copies never stack exactly.
+    this.#pasteCount = text === this.#lastPaste ? this.#pasteCount + 1 : 1;
+    this.#lastPaste = text;
+    const d = offset * this.#pasteCount;
+    const ids = paste(this.#store.doc, clip, d, d);
+    this.#update({ tool: 'select' });
+    this.select(
+      ids.filter(
+        (id) => this.#store.getShape(id)?.type === 'frame' || !this.#inPastedFrame(id, ids),
+      ),
+    );
+    return true;
+  }
+
+  duplicate(): void {
+    const text = this.copy();
+    if (text !== null) this.paste(text);
+  }
+
+  cut(): string | null {
+    const text = this.copy();
+    if (text !== null) this.deleteSelection();
+    return text;
+  }
+
+  /** Visible shapes to export: the selection (with frame children) or the whole board. */
+  exportShapes(): ShapeState[] {
+    const selected = new Set(this.#withChildren(this.#visibleSelection()));
+    const shapes = this.#shapes();
+    return selected.size === 0 ? shapes : shapes.filter((s) => selected.has(s.id));
+  }
+
   // ───────────────────────────── internals ─────────────────────────────
+
+  #inPastedFrame(id: ShapeId, pasted: readonly ShapeId[]): boolean {
+    const shape = this.#store.getShape(id);
+    const parent = shape ? parentFrameOf(shape, this.#lookup) : null;
+    return parent !== null && pasted.includes(parent);
+  }
 
   #begin(gesture: Gesture): void {
     this.#gesture = gesture;

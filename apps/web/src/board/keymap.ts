@@ -1,4 +1,5 @@
 /** Keyboard shortcuts (TZ-16), as a pure mapping so they are testable and documented in one place. */
+import type { Arrange } from './arrange';
 import type { Tool } from './interaction';
 
 export type Command =
@@ -12,6 +13,8 @@ export type Command =
   | { readonly kind: 'zoomFit' }
   | { readonly kind: 'undo' }
   | { readonly kind: 'edit' }
+  | { readonly kind: 'duplicate' }
+  | { readonly kind: 'arrange'; readonly command: Arrange }
   | { readonly kind: 'redo' };
 
 export interface KeyLike {
@@ -47,6 +50,14 @@ export function commandFor(e: KeyLike): Command | null {
   if (mod && e.key.toLowerCase() === 'z') return { kind: e.shiftKey ? 'redo' : 'undo' };
   if (mod && e.key.toLowerCase() === 'y') return { kind: 'redo' };
   if (mod && e.key.toLowerCase() === 'a') return { kind: 'selectAll' };
+  if (mod && e.key.toLowerCase() === 'd') return { kind: 'duplicate' };
+  // Ctrl+] / Ctrl+[ step; with Shift (']' becomes '}' on most layouts) go all the way.
+  if (mod && (e.key === ']' || e.key === '}')) {
+    return { kind: 'arrange', command: e.shiftKey || e.key === '}' ? 'front' : 'forward' };
+  }
+  if (mod && (e.key === '[' || e.key === '{')) {
+    return { kind: 'arrange', command: e.shiftKey || e.key === '{' ? 'back' : 'backward' };
+  }
   if (mod && (e.key === '=' || e.key === '+')) return { kind: 'zoom', factor: 1.25 };
   if (mod && e.key === '-') return { kind: 'zoom', factor: 0.8 };
   if (mod && e.key === '0') return { kind: 'zoomReset' };

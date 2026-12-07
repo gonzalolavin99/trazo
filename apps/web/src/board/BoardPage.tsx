@@ -21,7 +21,9 @@ import type { Target } from './interaction';
 import { Interaction, TOOLS } from './interaction';
 import { TOOL_KEYS, commandFor, isTypingTarget } from './keymap';
 import { cryptoRandom, newReplicaId } from './replica';
+import { download, exportSvg, svgToPng } from './exporter';
 import { RemotePresence } from './RemotePresence';
+import { StylePanel } from './StylePanel';
 import { SelectionOverlay } from './SelectionOverlay';
 import { StatusBadge } from './StatusBadge';
 import type { BoardStore } from './store';
@@ -205,6 +207,12 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
         case 'edit':
           interaction.editSelection();
           break;
+        case 'duplicate':
+          interaction.duplicate();
+          break;
+        case 'arrange':
+          interaction.arrange(command.command);
+          break;
         case 'selectAll':
           interaction.selectAll();
           break;
@@ -244,11 +252,31 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === ' ') setSpaceHeld(false);
     };
+    // Clipboard events carry the data without asking for clipboard permissions.
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || !e.clipboardData) return;
+      const text = e.type === 'cut' ? interaction.cut() : interaction.copy();
+      if (text === null) return;
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || !e.clipboardData) return;
+      const text = e.clipboardData.getData('text/plain');
+      e.preventDefault();
+      if (!interaction.paste(text)) setNotice(t.pasteFailed);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('cut', onCopy);
+    document.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('cut', onCopy);
+      document.removeEventListener('paste', onPaste);
     };
   }, [interaction, store, canEdit, runHistory]);
 
@@ -289,6 +317,27 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
     pan.current = null;
     setGrabbing(false);
     interaction.cancel();
+  };
+
+  const exportAs = (format: 'svg' | 'png') => {
+    const exported = exportSvg(interaction.exportShapes());
+    if (!exported) {
+      setNotice(t.nothingToExport);
+      return;
+    }
+    const name = `trazo-${new Date().toISOString().slice(0, 10)}`;
+    if (format === 'svg') {
+      download(new Blob([exported.svg], { type: 'image/svg+xml' }), `${name}.svg`);
+      return;
+    }
+    svgToPng(exported).then(
+      (blob) => {
+        download(blob, `${name}.png`);
+      },
+      () => {
+        setNotice(t.errors.generic);
+      },
+    );
   };
 
   const tools = canEdit ? TOOLS : TOOLS.filter((x) => x === 'select' || x === 'hand');
@@ -341,6 +390,19 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
         )}
         {!canEdit && <span>{t.errors.READ_ONLY}</span>}
         <span className="spacer" />
+        <div className="toolbar" role="group" aria-label={t.exportLabel}>
+          {(['svg', 'png'] as const).map((format) => (
+            <button
+              key={format}
+              title={t.exportHint(ui.selection.length > 0)}
+              onClick={() => {
+                exportAs(format);
+              }}
+            >
+              {format === 'svg' ? t.exportSvg : t.exportPng}
+            </button>
+          ))}
+        </div>
         <button
           className="zoom"
           title={t.zoomReset}
@@ -354,6 +416,24 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
         </button>
         <StatusBadge status={status} />
       </header>
+      {canEdit && ui.selection.length > 0 && ui.editing === null && ui.gesture === null && (
+        <StylePanel
+          store={store}
+          selection={ui.selection}
+          onStyle={(values) => {
+            interaction.setStyle(values);
+          }}
+          onArrange={(command) => {
+            interaction.arrange(command);
+          }}
+          onDuplicate={() => {
+            interaction.duplicate();
+          }}
+          onDelete={() => {
+            interaction.deleteSelection();
+          }}
+        />
+      )}
       <div className="notice" role="status" aria-live="polite">
         {notice}
       </div>

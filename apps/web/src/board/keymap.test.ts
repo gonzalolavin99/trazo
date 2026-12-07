@@ -32,6 +32,23 @@ describe('keymap', () => {
     expect(key('y', { ctrlKey: true })).toEqual({ kind: 'redo' });
   });
 
+  it('maps drawing tools, duplicate and z-order (TZ-21, TZ-23)', () => {
+    expect(key('a')).toEqual({ kind: 'tool', tool: 'arrow' });
+    expect(key('p')).toEqual({ kind: 'tool', tool: 'pen' });
+    expect(key('f')).toEqual({ kind: 'tool', tool: 'frame' });
+    expect(key('d', { ctrlKey: true })).toEqual({ kind: 'duplicate' });
+    expect(key(']', { ctrlKey: true })).toEqual({ kind: 'arrange', command: 'forward' });
+    expect(key('}', { ctrlKey: true, shiftKey: true })).toEqual({
+      kind: 'arrange',
+      command: 'front',
+    });
+    expect(key('[', { metaKey: true })).toEqual({ kind: 'arrange', command: 'backward' });
+    expect(key('{', { ctrlKey: true, shiftKey: true })).toEqual({
+      kind: 'arrange',
+      command: 'back',
+    });
+  });
+
   it('leaves text fields alone', () => {
     expect(isTypingTarget(document.createElement('input'))).toBe(true);
     expect(isTypingTarget(document.createElement('div'))).toBe(false);

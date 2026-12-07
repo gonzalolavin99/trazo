@@ -395,4 +395,63 @@ describe('Interaction', () => {
       expect(doc.getProp(a, 'parentFrame')).toBe(frame);
     });
   });
+
+  describe('style, arrange, clipboard (TZ-23)', () => {
+    it('styles the selection in one transaction', () => {
+      const { doc, ui, a, b, events } = setup();
+      ui.select([a, b]);
+      ui.setStyle({ stroke: '#dc2626', strokeWidth: 4 });
+      expect(events).toHaveLength(1);
+      expect(doc.getShape(b)?.props).toMatchObject({ stroke: '#dc2626', strokeWidth: 4 });
+    });
+
+    it('brings to front and sends to back', () => {
+      const { doc, ui, a, b } = setup();
+      const order = () => doc.materialize().shapes.map((s) => s.id);
+      expect(order()).toEqual([a, b]);
+      ui.select([a]);
+      ui.arrange('front');
+      expect(order()).toEqual([b, a]);
+      ui.arrange('back');
+      expect(order()).toEqual([a, b]);
+      ui.arrange('backward'); // already at the back: nothing written
+      expect(order()).toEqual([a, b]);
+    });
+
+    it('duplicates with an offset that grows on repeated pastes', () => {
+      const { doc, ui, a } = setup();
+      ui.select([a]);
+      const text = ui.copy() ?? '';
+      expect(ui.paste(text)).toBe(true);
+      const first = ui.getState().selection[0] ?? '';
+      expect(doc.getShape(first)?.props).toMatchObject({ x: 16, y: 16 });
+      ui.paste(text);
+      const second = ui.getState().selection[0] ?? '';
+      expect(doc.getShape(second)?.props).toMatchObject({ x: 32, y: 32 });
+      expect(ui.paste('not a clip')).toBe(false);
+    });
+
+    it('cut removes the shapes; a pasted frame comes with its children, selected as one', () => {
+      const { doc, ui, a } = setup();
+      ui.setTool('frame');
+      ui.down({ x: -20, y: -20 }, canvas);
+      ui.up({ x: 50, y: 50 });
+      const frame = ui.getState().selection[0] ?? '';
+      const text = ui.cut() ?? '';
+      expect(doc.isVisible(frame)).toBe(false);
+      expect(doc.isVisible(a)).toBe(false);
+      ui.paste(text);
+      const [pastedFrame, ...rest] = ui.getState().selection;
+      expect(rest).toEqual([]);
+      expect(doc.getShape(pastedFrame ?? '')?.type).toBe('frame');
+      expect(doc.shapeIds().filter((id) => doc.isVisible(id))).toHaveLength(3);
+    });
+
+    it('exports the selection, or everything when nothing is selected', () => {
+      const { ui, a } = setup();
+      expect(ui.exportShapes()).toHaveLength(2);
+      ui.select([a]);
+      expect(ui.exportShapes().map((s) => s.id)).toEqual([a]);
+    });
+  });
 });
