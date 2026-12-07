@@ -1,5 +1,5 @@
 import type { Frame } from './transform';
-import { HANDLES, cornersOf, handlePoint, rotateHandlePoint } from './transform';
+import { HANDLES, arrowHead, cornersOf, handlePoint, rotateHandlePoint } from './transform';
 import type { Draft } from './interaction';
 import type { Box } from './tools';
 
@@ -101,6 +101,31 @@ function DraftView({ draft, px }: { readonly draft: Draft; readonly px: number }
   switch (draft.tool) {
     case 'line':
       return <line x1={draft.a.x} y1={draft.a.y} x2={draft.b.x} y2={draft.b.y} {...common} />;
+    case 'arrow':
+      return (
+        <>
+          {draft.targets.map((f, i) => (
+            <polygon
+              key={i}
+              className="bind-target"
+              points={cornersOf(f)
+                .map((p) => `${p.x},${p.y}`)
+                .join(' ')}
+              strokeWidth={2 * px}
+            />
+          ))}
+          <line x1={draft.a.x} y1={draft.a.y} x2={draft.b.x} y2={draft.b.y} {...common} />
+          <polygon className="draft-head" points={arrowHead(draft.a, draft.b, 2 * px * 4)} />
+        </>
+      );
+    case 'pen':
+      return (
+        <polyline
+          className="draft-pen"
+          points={draft.points.map((p) => `${p.x},${p.y}`).join(' ')}
+          strokeWidth={2}
+        />
+      );
     case 'ellipse': {
       const b = draft.box;
       return (
@@ -109,7 +134,8 @@ function DraftView({ draft, px }: { readonly draft: Draft; readonly px: number }
     }
     case 'rect':
     case 'text':
-    case 'sticky': {
+    case 'sticky':
+    case 'frame': {
       const b = draft.box;
       return <rect x={b.x} y={b.y} width={b.w} height={b.h} {...common} />;
     }

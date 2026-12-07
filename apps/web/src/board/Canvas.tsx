@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { useMemo } from 'react';
 import { t } from '../i18n/en';
 import type { Camera } from './camera';
 import { DEFAULT_CAMERA } from './camera';
+import { paintOrder } from './scene';
 import { ShapeView } from './ShapeView';
 import type { BoardStore } from './store';
 import { useShapeOrder } from './store';
@@ -36,7 +38,12 @@ export function Canvas({
   editing = null,
   ...handlers
 }: Props) {
-  const order = useShapeOrder(store);
+  const stored = useShapeOrder(store);
+  // A shape's type never changes, so the order only needs recomputing with the ids.
+  const order = useMemo(
+    () => paintOrder(stored, (id) => store.doc.getShape(id)?.type),
+    [store, stored],
+  );
   return (
     <svg
       ref={svgRef}

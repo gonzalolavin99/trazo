@@ -263,3 +263,20 @@ export function rotatePatch(shape: ShapeState, center: Point, degrees: number): 
     rotation: normalizeDegrees(g.rotation + degrees),
   };
 }
+
+// ───────────────────────────── arrows ─────────────────────────────
+
+/** Triangle (SVG `points`) of an arrowhead at `b`, pointing away from `a`. */
+export function arrowHead(a: Point, b: Point, size: number): string {
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const spread = Math.PI / 7;
+  const left = {
+    x: b.x - size * Math.cos(angle - spread),
+    y: b.y - size * Math.sin(angle - spread),
+  };
+  const right = {
+    x: b.x - size * Math.cos(angle + spread),
+    y: b.y - size * Math.sin(angle + spread),
+  };
+  return [b, left, right].map((p) => `${round(p.x)},${round(p.y)}`).join(' ');
+}

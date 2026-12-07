@@ -73,6 +73,7 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - `arrowEnds(arrow, lookup)` decides where an arrow is drawn. A bound end sits on the outline of its shape (rotated rectangle, or ellipse), on the line towards the other end's anchor (the other bound shape's center, or the other stored point).
 - A binding is ignored, and the end falls back to the stored `x1,y1` / `x2,y2`, when the target is unknown, deleted, the arrow itself, an arrow or a line, or when both ends bind the same shape. The author keeps the stored points current whenever a binding changes, so the fallback is where the arrow last was.
 - Restoring a deleted target makes its bindings effective again. Concurrent re-binds resolve by LWW like any prop.
+- UI (TZ-21): an arrow end binds to the topmost shape under the pointer. Moving a bound shape re-stores the ends of the arrows bound to it in the same transaction; moving an arrow without the shape an end is bound to unbinds that end.
 
 ## MR-12 — Frames
 
@@ -80,6 +81,7 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - `parentFrameOf(shape, lookup)` is the effective parent: only a visible shape of type `frame`, other than the shape itself. A frame's own `parentFrame` is ignored: frames do not nest in v1, which also makes cycles impossible.
 - Deleting a frame leaves its children alone (they render top-level); the UI deletes them in the same transaction when the user means it. Restoring the frame regroups them.
 - `frameChildren(state)` lists each frame's children in paint order.
+- UI (TZ-21): frames are painted behind every other shape. A new frame adopts the top-level shapes whose center it covers; a shape joins the frame its center lands in when drawn or moved, and leaves it when moved out. Moving, nudging or deleting a frame applies to its children in the same transaction.
 
 ## MR-13 — Undo / redo
 

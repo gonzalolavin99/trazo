@@ -7,7 +7,10 @@
  * While a gesture runs, shapes are drawn from `BoardStore.setPreview`, so a
  * drag sends one set of ops when it ends instead of one per pointer move.
  */
-import type { Json, ShapeId, ShapeState } from '@trazo/crdt';
+import type { Json, ShapeId, ShapeLookup, ShapeState } from '@trazo/crdt';
+import { arrowEnds, parentFrameOf } from '@trazo/crdt';
+import { anchorOf, bindTargetAt, childrenOf, frameAt, paintOrder, resolveShape } from './scene';
+import { normalizeStroke, simplify } from './simplify';
 import type { BoardStore } from './store';
 import type { Box, Point } from './tools';
 import { boxFromDrag, round } from './tools';
@@ -15,6 +18,7 @@ import type { Frame, Handle, Patch, Resize } from './transform';
 import {
   boundsOf,
   centerOf,
+  frameOf,
   intersects,
   resizeFrame,
   resizePatch,
@@ -25,18 +29,23 @@ import {
   translatePatch,
 } from './transform';
 
-export type Tool = 'select' | 'hand' | 'rect' | 'ellipse' | 'line' | 'text' | 'sticky';
+export type Tool =
+  'select' | 'hand' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'pen' | 'text' | 'sticky' | 'frame';
 export const TOOLS: readonly Tool[] = [
   'select',
   'hand',
   'rect',
   'ellipse',
   'line',
+  'arrow',
+  'pen',
   'text',
   'sticky',
+  'frame',
 ];
 
-type CreateTool = 'rect' | 'ellipse' | 'line' | 'text' | 'sticky';
+type BoxTool = 'rect' | 'ellipse' | 'text' | 'sticky' | 'frame';
+type CreateTool = BoxTool | 'line' | 'arrow';
 
 /** Shapes whose text is edited in place (double-click or Enter). */
 export const TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'sticky']);
@@ -52,8 +61,19 @@ export type Target =
   | { readonly kind: 'handle'; readonly handle: Handle | 'rotate' };
 
 export type Draft =
-  | { readonly tool: 'rect' | 'ellipse' | 'text' | 'sticky'; readonly box: Box }
-  | { readonly tool: 'line'; readonly a: Point; readonly b: Point };
+  | { readonly tool: BoxTool; readonly box: Box }
+  | { readonly tool: 'line'; readonly a: Point; readonly b: Point }
+  | {
+      readonly tool: 'arrow';
+      /** Where the arrow is drawn (bound ends on their shapes' outlines). */
+      readonly a: Point;
+      readonly b: Point;
+      readonly bindStart: ShapeId | null;
+      readonly bindEnd: ShapeId | null;
+      /** Frames of the shapes the ends snap to, for highlighting. */
+      readonly targets: readonly Frame[];
+    }
+  | { readonly tool: 'pen'; readonly points: readonly Point[] };
 
 export interface InteractionState {
   readonly tool: Tool;
@@ -70,6 +90,7 @@ export interface InteractionState {
 
 type Gesture =
   | { kind: 'create'; tool: CreateTool; start: Point }
+  | { kind: 'draw'; points: Point[] }
   | { kind: 'move'; start: Point; ids: readonly ShapeId[]; moved: boolean }
   | { kind: 'marquee'; start: Point; base: readonly ShapeId[] }
   | { kind: 'resize'; handle: Handle; from: Frame; ids: readonly ShapeId[] }
@@ -84,6 +105,10 @@ export const DEFAULT_STYLE: Readonly<Record<string, Json>> = {
   strokeWidth: 2,
 };
 
+/** Board units a freehand point may stray from the simplified stroke (RDP). */
+export const PEN_TOLERANCE = 1;
+const MAX_PATH_POINTS = 10_000;
+
 export class Interaction {
   readonly #store: BoardStore;
   readonly #listeners = new Set<() => void>();
@@ -97,6 +122,8 @@ export class Interaction {
     editing: null,
   };
   #gesture: Gesture | null = null;
+  /** Shapes the current gesture previews (the selection plus frame children). */
+  #moving: readonly ShapeId[] = [];
   #canEdit = true;
   #unsubscribe: (() => void) | undefined;
 
@@ -110,7 +137,8 @@ export class Interaction {
   attach(): void {
     // Remote edits move or delete selected shapes: keep the frame in step.
     this.#unsubscribe ??= this.#store.doc.onChange((event) => {
-      if (this.#state.selection.some((id) => event.shapes.has(id))) this.#refresh();
+      // (Any change: a selected arrow follows the shapes it is bound to.)
+      if (this.#state.selection.length > 0 && event.shapes.size > 0) this.#refresh();
     });
     this.#refresh();
   }
@@ -161,7 +189,12 @@ export class Interaction {
     if (tool === 'hand') return;
     if (tool !== 'select') {
       if (!this.#canEdit) return;
-      this.#begin({ kind: 'create', tool, start: p });
+      if (tool === 'pen') {
+        this.#begin({ kind: 'draw', points: [p] });
+        this.#update({ draft: { tool: 'pen', points: [p] } });
+      } else {
+        this.#begin({ kind: 'create', tool, start: p });
+      }
       return;
     }
     switch (target.kind) {
@@ -169,6 +202,7 @@ export class Interaction {
         const from = this.#state.frame;
         const ids = this.#visibleSelection();
         if (!from || ids.length === 0 || !this.#canEdit) return;
+        this.#moving = ids;
         this.#begin(
           target.handle === 'rotate'
             ? { kind: 'rotate', start: p, from, ids }
@@ -188,7 +222,9 @@ export class Interaction {
         }
         if (!selected) this.select([target.id]);
         if (this.#canEdit) {
-          this.#begin({ kind: 'move', start: p, ids: this.#visibleSelection(), moved: false });
+          const ids = this.#withChildren(this.#visibleSelection());
+          this.#moving = ids;
+          this.#begin({ kind: 'move', start: p, ids, moved: false });
         }
         return;
       }
@@ -206,8 +242,20 @@ export class Interaction {
     if (!g) return;
     switch (g.kind) {
       case 'create':
-        this.#update({ draft: draftOf(g.tool, g.start, p, mods.shift === true) });
+        this.#update({
+          draft:
+            g.tool === 'arrow'
+              ? this.#arrowDraft(g.start, p, mods.shift === true)
+              : draftOf(g.tool, g.start, p, mods.shift === true),
+        });
         return;
+      case 'draw': {
+        const last = g.points[g.points.length - 1];
+        if (last && Math.hypot(p.x - last.x, p.y - last.y) < PEN_TOLERANCE / 2) return;
+        g.points.push(p);
+        this.#update({ draft: { tool: 'pen', points: [...g.points] } });
+        return;
+      }
       case 'move': {
         let dx = p.x - g.start.x;
         let dy = p.y - g.start.y;
@@ -221,13 +269,9 @@ export class Interaction {
       }
       case 'marquee': {
         const box = boxFromDrag(g.start, p);
-        const hit = this.#store.doc
-          .shapeIds()
-          .filter((id) => this.#store.doc.isVisible(id))
-          .filter((id) => {
-            const shape = this.#store.doc.getShape(id);
-            return shape !== undefined && intersects(boundsOf(shape), box);
-          });
+        const hit = this.#shapes()
+          .filter((shape) => intersects(boundsOf(shape), box))
+          .map((shape) => shape.id);
         this.#update({ marquee: box });
         this.select([...new Set([...g.base, ...hit])]);
         return;
@@ -255,14 +299,14 @@ export class Interaction {
     if (!g) return;
     this.move(p, mods);
     this.#gesture = null;
-    if (g.kind === 'create') {
+    if (g.kind === 'create' || g.kind === 'draw') {
       const draft = this.#state.draft;
       this.#update({ draft: null, gesture: null });
       const id = draft ? this.#create(draft) : undefined;
       if (id) {
         this.#update({ tool: 'select' });
         this.select([id]);
-        if (g.tool === 'text' || g.tool === 'sticky') this.edit(id);
+        if (g.kind === 'create' && (g.tool === 'text' || g.tool === 'sticky')) this.edit(id);
       }
       return;
     }
@@ -277,6 +321,7 @@ export class Interaction {
   cancel(): void {
     if (!this.#gesture) return;
     this.#gesture = null;
+    this.#moving = [];
     this.#store.setPreview(new Map());
     this.#update({ draft: null, marquee: null, gesture: null });
     this.#refresh();
@@ -326,8 +371,9 @@ export class Interaction {
     this.select(this.#store.getOrder());
   }
 
+  /** Deletes the selection; a frame takes its children with it (MR-12). */
   deleteSelection(): void {
-    const ids = this.#visibleSelection();
+    const ids = this.#withChildren(this.#visibleSelection());
     if (!this.#canEdit || ids.length === 0) return;
     this.cancel();
     const doc = this.#store.doc;
@@ -339,9 +385,10 @@ export class Interaction {
 
   /** Moves the selection by (dx, dy) board units (arrow keys). */
   nudge(dx: number, dy: number): void {
-    const ids = this.#visibleSelection();
+    const ids = this.#withChildren(this.#visibleSelection());
     if (!this.#canEdit || ids.length === 0 || this.#gesture) return;
-    this.#write(ids, (s) => translatePatch(s, dx, dy));
+    this.#preview(ids, (s) => translatePatch(s, dx, dy));
+    this.#commitPreview(true, ids);
   }
 
   // ───────────────────────────── internals ─────────────────────────────
@@ -356,94 +403,282 @@ export class Interaction {
     return this.#state.selection.filter((id) => doc.hasShape(id) && doc.isVisible(id));
   }
 
+  /** Visible shapes in on-screen paint order, as drawn (preview included, arrows resolved). */
+  #shapes(): ShapeState[] {
+    const lookup = this.#lookup;
+    return paintOrder(this.#store.getOrder(), (id) => this.#store.getShape(id)?.type)
+      .map((id) => this.#store.getShape(id))
+      .filter((s): s is ShapeState => s !== undefined)
+      .map((s) => resolveShape(s, lookup));
+  }
+
+  /** Visible shapes as drawn, preview included. */
+  readonly #lookup: ShapeLookup = (id) => {
+    const shape = this.#store.getShape(id);
+    return shape && this.#store.doc.isVisible(id) ? shape : undefined;
+  };
+
+  /** `ids` plus the children of any frame among them. */
+  #withChildren(ids: readonly ShapeId[]): ShapeId[] {
+    const frames = new Set(ids.filter((id) => this.#store.getShape(id)?.type === 'frame'));
+    if (frames.size === 0) return [...ids];
+    const shapes = this.#store
+      .getOrder()
+      .map((id) => this.#store.getShape(id))
+      .filter((s): s is ShapeState => s !== undefined);
+    return [...new Set([...ids, ...childrenOf(shapes, frames, this.#lookup)])];
+  }
+
   #preview(ids: readonly ShapeId[], patch: (s: ShapeState) => Patch): void {
-    const next = new Map<ShapeId, Patch>();
+    const doc = this.#store.doc;
+    const moving = new Set(ids);
+    const next = new Map<ShapeId, Record<string, Json>>();
     for (const id of ids) {
-      const shape = this.#store.doc.getShape(id);
-      if (shape && this.#store.doc.isVisible(id)) next.set(id, patch(shape));
+      const shape = doc.getShape(id);
+      if (!shape || !doc.isVisible(id)) continue;
+      // Transform what the user sees; an arrow end leaves a shape that stays behind.
+      const edit: Record<string, Json> = { ...patch(resolveShape(shape, this.#baseLookup)) };
+      for (const key of ['bindStart', 'bindEnd'] as const) {
+        const bound = shape.props[key];
+        if (typeof bound === 'string' && !moving.has(bound)) edit[key] = null;
+      }
+      next.set(id, edit);
     }
     this.#store.setPreview(next);
     this.#refresh();
   }
 
-  #commitPreview(write: boolean): void {
+  /** Visible shapes as stored (no preview). */
+  readonly #baseLookup: ShapeLookup = (id) =>
+    this.#store.doc.isVisible(id) ? this.#store.doc.getShape(id) : undefined;
+
+  /**
+   * Writes the previewed shapes as one transaction, plus what follows from
+   * them: frame membership of moved shapes and the stored end points of arrows
+   * bound to anything that changed (MR-11: the fallback is where it was drawn).
+   */
+  #commitPreview(write: boolean, ids: readonly ShapeId[] = this.#moving): void {
     const doc = this.#store.doc;
-    const ids = this.#visibleSelection();
-    const patches = new Map<ShapeId, Patch>();
+    const patches = new Map<ShapeId, Record<string, Json>>();
     for (const id of ids) {
       const shape = this.#store.getShape(id);
       const base = doc.getShape(id);
-      if (!shape || !base) continue;
-      const changed: Record<string, number> = {};
+      if (!shape || !base || !doc.isVisible(id)) continue;
+      const changed: Record<string, Json> = {};
       for (const [key, value] of Object.entries(shape.props)) {
-        const before = base.props[key] ?? (key === 'rotation' ? 0 : undefined);
-        if (typeof value === 'number' && before !== value) changed[key] = value;
+        const before = base.props[key] ?? (key === 'rotation' ? 0 : null);
+        if ((typeof value === 'number' || value === null) && before !== value) {
+          changed[key] = value;
+        }
       }
       if (Object.keys(changed).length > 0) patches.set(id, changed);
     }
+    const shapes = write && patches.size > 0 ? this.#shapes() : [];
+    const moved = new Set(ids);
     this.#store.setPreview(new Map());
-    if (write && patches.size > 0) {
+    this.#moving = [];
+    if (shapes.length > 0) {
       doc.transact(() => {
         for (const [id, patch] of patches) doc.setMany(id, patch);
+        this.#updateMembership(shapes, [...patches.keys()], moved);
+        this.#followBindings(new Set(patches.keys()));
       });
     }
     this.#update({ gesture: null });
     this.#refresh();
   }
 
-  #write(ids: readonly ShapeId[], patch: (s: ShapeState) => Patch): void {
+  /** Each moved shape joins the frame its center now lies in (or leaves its frame). */
+  #updateMembership(
+    shapes: readonly ShapeState[],
+    changed: readonly ShapeId[],
+    moving: ReadonlySet<ShapeId>,
+  ): void {
     const doc = this.#store.doc;
-    doc.transact(() => {
-      for (const id of ids) {
-        const shape = doc.getShape(id);
-        if (shape) doc.setMany(id, patch(shape));
+    const byId = new Map(shapes.map((s) => [s.id, s]));
+    for (const id of changed) {
+      const shape = byId.get(id);
+      if (!shape || shape.type === 'frame') continue;
+      // Children that moved with their frame stay in it.
+      const current = parentFrameOf(shape, this.#baseLookup);
+      if (current !== null && moving.has(current)) continue;
+      const target = frameAt(shapes, anchorOf(shape));
+      if (target !== current) doc.set(id, 'parentFrame', target);
+    }
+  }
+
+  /** Re-stores the drawn end points of arrows bound to any of `changed`. */
+  #followBindings(changed: ReadonlySet<ShapeId>): void {
+    const doc = this.#store.doc;
+    for (const id of doc.shapeIds()) {
+      if (changed.has(id) || !doc.isVisible(id)) continue;
+      const arrow = doc.getShape(id);
+      if (arrow?.type !== 'arrow') continue;
+      const { bindStart, bindEnd } = arrow.props;
+      const touches =
+        (typeof bindStart === 'string' && changed.has(bindStart)) ||
+        (typeof bindEnd === 'string' && changed.has(bindEnd));
+      if (!touches) continue;
+      const ends = arrowEnds(arrow, this.#baseLookup);
+      const next = {
+        x1: round(ends.start.x),
+        y1: round(ends.start.y),
+        x2: round(ends.end.x),
+        y2: round(ends.end.y),
+      };
+      const p = arrow.props;
+      if (p.x1 !== next.x1 || p.y1 !== next.y1 || p.x2 !== next.x2 || p.y2 !== next.y2) {
+        doc.setMany(id, next);
       }
-    });
+    }
+  }
+
+  #arrowDraft(from: Point, pointer: Point, shift: boolean): Draft {
+    const shapes = this.#shapes();
+    const start = bindTargetAt(shapes, from);
+    const endTarget = bindTargetAt(shapes, pointer);
+    const line = draftOf('line', from, pointer, shift && endTarget === null);
+    const to = line.tool === 'line' ? line.b : pointer;
+    // Both ends on the same shape would be ignored (MR-11): keep the end free.
+    const end = endTarget && endTarget.id !== start?.id ? endTarget : null;
+    const probe: ShapeState = {
+      id: '',
+      type: 'arrow',
+      z: '',
+      props: {
+        x1: from.x,
+        y1: from.y,
+        x2: to.x,
+        y2: to.y,
+        bindStart: start?.id ?? null,
+        bindEnd: end?.id ?? null,
+      },
+    };
+    const ends = arrowEnds(probe, this.#lookup);
+    return {
+      tool: 'arrow',
+      a: ends.start,
+      b: ends.end,
+      bindStart: start?.id ?? null,
+      bindEnd: end?.id ?? null,
+      targets: [start, end].filter((s) => s !== null).map(frameOf),
+    };
   }
 
   #create(draft: Draft): ShapeId | undefined {
-    if (draft.tool === 'line') {
-      if (Math.hypot(draft.b.x - draft.a.x, draft.b.y - draft.a.y) < MIN_CREATE_SIZE) return;
-      return this.#store.doc.create('line', {
-        x1: round(draft.a.x),
-        y1: round(draft.a.y),
-        x2: round(draft.b.x),
-        y2: round(draft.b.y),
-        stroke: DEFAULT_STYLE.stroke ?? '#3157d5',
-        strokeWidth: 2,
-      });
+    const doc = this.#store.doc;
+    const shapes = this.#shapes();
+    // A new shape joins the frame it is drawn in.
+    const inFrame = (center: Point): Record<string, Json> => {
+      const frame = frameAt(shapes, center);
+      return frame === null ? {} : { parentFrame: frame };
+    };
+    switch (draft.tool) {
+      case 'line':
+      case 'arrow': {
+        // An arrow stores the ends where it is drawn now: its fallback (MR-11).
+        const { a: da, b: db } = draft;
+        if (Math.hypot(db.x - da.x, db.y - da.y) < MIN_CREATE_SIZE) return;
+        const bind =
+          draft.tool === 'arrow'
+            ? {
+                ...(draft.bindStart !== null ? { bindStart: draft.bindStart } : {}),
+                ...(draft.bindEnd !== null ? { bindEnd: draft.bindEnd } : {}),
+              }
+            : {};
+        return doc.create(draft.tool, {
+          x1: round(da.x),
+          y1: round(da.y),
+          x2: round(db.x),
+          y2: round(db.y),
+          stroke: DEFAULT_STYLE.stroke ?? '#3157d5',
+          strokeWidth: 2,
+          ...bind,
+          ...inFrame({ x: (da.x + db.x) / 2, y: (da.y + db.y) / 2 }),
+        });
+      }
+      case 'pen': {
+        let tolerance = PEN_TOLERANCE;
+        let points = simplify(draft.points, tolerance);
+        while (points.length > MAX_PATH_POINTS) points = simplify(points, (tolerance *= 2));
+        if (points.length === 1 && points[0]) points = [points[0], points[0]];
+        const stroke = normalizeStroke(points);
+        return doc.create(
+          'path',
+          {
+            ...stroke.box,
+            fill: 'transparent',
+            stroke: DEFAULT_STYLE.stroke ?? '#3157d5',
+            strokeWidth: 2,
+            ...inFrame(centerOf(stroke.box)),
+          },
+          { points: stroke.points },
+        );
+      }
+      case 'frame':
+        return this.#createFrame(draft.box, shapes);
+      case 'text':
+      case 'sticky': {
+        const { box } = draft;
+        // A click (or a tiny drag) creates a default-sized shape: a sticky note
+        // centered on the pointer, a text box starting at it.
+        const small = box.w < MIN_CREATE_SIZE * 4 || box.h < MIN_CREATE_SIZE * 4;
+        const sticky = draft.tool === 'sticky';
+        const size = sticky ? STICKY_SIZE : TEXT_SIZE;
+        const placed = small
+          ? sticky
+            ? { x: box.x - size.w / 2, y: box.y - size.h / 2, ...size }
+            : { x: box.x, y: box.y - size.h / 2, ...size }
+          : box;
+        return doc.create(draft.tool, {
+          x: round(placed.x),
+          y: round(placed.y),
+          w: round(placed.w),
+          h: round(placed.h),
+          fontSize: 20,
+          ...(sticky ? STICKY_STYLE : { fill: 'transparent', stroke: 'transparent' }),
+          ...inFrame(centerOf(placed)),
+        });
+      }
+      case 'rect':
+      case 'ellipse': {
+        const { box } = draft;
+        if (box.w < MIN_CREATE_SIZE || box.h < MIN_CREATE_SIZE) return;
+        return doc.create(draft.tool, {
+          x: round(box.x),
+          y: round(box.y),
+          w: round(box.w),
+          h: round(box.h),
+          ...DEFAULT_STYLE,
+          ...inFrame(centerOf(box)),
+        });
+      }
     }
-    const { box } = draft;
-    if (draft.tool === 'text' || draft.tool === 'sticky') {
-      // A click (or a tiny drag) creates a default-sized shape: a sticky note
-      // centered on the pointer, a text box starting at it.
-      const small = box.w < MIN_CREATE_SIZE * 4 || box.h < MIN_CREATE_SIZE * 4;
-      const sticky = draft.tool === 'sticky';
-      const size = sticky ? STICKY_SIZE : TEXT_SIZE;
-      const placed = small
-        ? sticky
-          ? { x: box.x - size.w / 2, y: box.y - size.h / 2, ...size }
-          : { x: box.x, y: box.y - size.h / 2, ...size }
-        : box;
-      return this.#store.doc.create(draft.tool, {
-        x: round(placed.x),
-        y: round(placed.y),
-        w: round(placed.w),
-        h: round(placed.h),
-        fontSize: 20,
-        ...(draft.tool === 'sticky'
-          ? STICKY_STYLE
-          : { fill: 'transparent', stroke: 'transparent' }),
+  }
+
+  /** A frame adopts the top-level shapes whose center it covers. */
+  #createFrame(box: Box, shapes: readonly ShapeState[]): ShapeId | undefined {
+    if (box.w < MIN_CREATE_SIZE * 4 || box.h < MIN_CREATE_SIZE * 4) return;
+    const doc = this.#store.doc;
+    let id: ShapeId | undefined;
+    doc.transact(() => {
+      const frame = doc.create('frame', {
+        x: round(box.x),
+        y: round(box.y),
+        w: round(box.w),
+        h: round(box.h),
+        ...FRAME_STYLE,
       });
-    }
-    if (box.w < MIN_CREATE_SIZE || box.h < MIN_CREATE_SIZE) return;
-    return this.#store.doc.create(draft.tool, {
-      x: round(box.x),
-      y: round(box.y),
-      w: round(box.w),
-      h: round(box.h),
-      ...DEFAULT_STYLE,
+      id = frame;
+      for (const shape of shapes) {
+        if (shape.type === 'frame' || parentFrameOf(shape, this.#lookup) !== null) continue;
+        const c = anchorOf(shape);
+        if (c.x >= box.x && c.y >= box.y && c.x <= box.x + box.w && c.y <= box.y + box.h) {
+          doc.set(shape.id, 'parentFrame', frame);
+        }
+      }
     });
+    return id;
   }
 
   /** Drops ids that no longer exist and recomputes the frame. */
@@ -451,7 +686,8 @@ export class Interaction {
     const visible = this.#visibleSelection();
     const shapes = visible
       .map((id) => this.#store.getShape(id))
-      .filter((s): s is ShapeState => s !== undefined);
+      .filter((s): s is ShapeState => s !== undefined)
+      .map((s) => resolveShape(s, this.#lookup));
     const frame = selectionFrame(shapes);
     this.#update({
       ...(visible.length !== this.#state.selection.length ? { selection: visible } : {}),
@@ -474,8 +710,9 @@ export class Interaction {
 const TEXT_SIZE = { w: 240, h: 32 } as const;
 const STICKY_SIZE = { w: 200, h: 200 } as const;
 const STICKY_STYLE = { fill: '#fde68a', stroke: 'transparent' } as const;
+const FRAME_STYLE = { fill: '#ffffff', stroke: '#c4c9d4', strokeWidth: 1 } as const;
 
-function draftOf(tool: CreateTool, a: Point, b: Point, shift: boolean): Draft {
+function draftOf(tool: BoxTool | 'line', a: Point, b: Point, shift: boolean): Draft {
   if (tool !== 'line') return { tool, box: boxFromDrag(a, b, shift) };
   if (!shift) return { tool, a, b };
   // Shift snaps lines to 45° steps.

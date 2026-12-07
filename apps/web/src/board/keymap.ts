@@ -28,8 +28,11 @@ export const TOOL_KEYS: Readonly<Record<Tool, string>> = {
   rect: 'R',
   ellipse: 'O',
   line: 'L',
+  arrow: 'A',
+  pen: 'P',
   text: 'T',
   sticky: 'S',
+  frame: 'F',
 };
 
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = {

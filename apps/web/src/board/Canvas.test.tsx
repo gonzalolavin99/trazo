@@ -59,13 +59,61 @@ describe('Canvas', () => {
     expect(container.querySelector('.shape-text')).toBeNull();
   });
 
-  it('shows shapes without a renderer as dashed bounds', () => {
-    const { store } = seeded();
-    const frame = store.doc.create('frame', { x: 0, y: 0, w: 5, h: 5 });
+  it('draws frames behind every other shape, with a label', () => {
+    const { store, rect } = seeded();
+    const frame = store.doc.create('frame', { x: 0, y: 0, w: 500, h: 500, name: 'Ideas' });
     const { container } = render(<Canvas store={store} />);
-    expect(
-      container.querySelector(`[data-shape-id="${frame}"]`)?.getAttribute('stroke-dasharray'),
-    ).toBe('4 4');
+    const ids = [...container.querySelectorAll('[data-shape-id]')].map((s) =>
+      s.getAttribute('data-shape-id'),
+    );
+    expect(ids[0]).toBe(frame); // created last, painted first
+    expect(ids[1]).toBe(rect);
+    expect(container.querySelector('.frame-label')?.textContent).toBe('Ideas');
+  });
+
+  it('draws freehand paths from points normalized to their box', () => {
+    const { store } = seeded();
+    const path = store.doc.create(
+      'path',
+      { x: 10, y: 10, w: 100, h: 50 },
+      {
+        points: [
+          [0, 0],
+          [0.5, 1],
+          [1, 0],
+        ],
+      },
+    );
+    const { container } = render(<Canvas store={store} />);
+    const d = container.querySelector(`[data-shape-id="${path}"] path`)?.getAttribute('d');
+    expect(d).toBe('M10 10 L60 60 L110 10');
+  });
+
+  it('draws a bound arrow on the outline of its shapes, and follows them', () => {
+    const doc = new Doc({ replicaId: 'a', random: seededRandom(3) });
+    const a = doc.create('rect', { x: 0, y: 0, w: 100, h: 100 });
+    const b = doc.create('rect', { x: 300, y: 0, w: 100, h: 100 });
+    const arrow = doc.create('arrow', {
+      x1: 50,
+      y1: 50,
+      x2: 350,
+      y2: 50,
+      bindStart: a,
+      bindEnd: b,
+    });
+    const store = new BoardStore(doc);
+    const { container } = render(<Canvas store={store} />);
+    const line = () => container.querySelector(`[data-shape-id="${arrow}"] line`);
+    expect([line()?.getAttribute('x1'), line()?.getAttribute('x2')]).toEqual(['100', '300']);
+    expect(container.querySelector(`[data-shape-id="${arrow}"] polygon`)).toBeTruthy();
+    act(() => {
+      doc.set(b, 'x', 500);
+    });
+    expect(line()?.getAttribute('x2')).toBe('500');
+    act(() => {
+      doc.delete(b); // falls back to the stored end
+    });
+    expect(line()?.getAttribute('x2')).toBe('350');
   });
 
   it('renders lines with a wide invisible hit stroke', () => {

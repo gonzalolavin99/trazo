@@ -214,4 +214,185 @@ describe('Interaction', () => {
     expect(ui.getState().selection).toEqual([a]);
     expect(ui.getState().frame?.x).toBe(-50);
   });
+
+  describe('arrows (TZ-21)', () => {
+    it('binds both ends to the shapes under the pointer, drawn on their outlines', () => {
+      const { doc, ui, a, b } = setup();
+      ui.setTool('arrow');
+      ui.down({ x: 5, y: 5 }, canvas);
+      ui.move({ x: 105, y: 5 });
+      const draft = ui.getState().draft;
+      expect(draft).toMatchObject({ tool: 'arrow', bindStart: a, bindEnd: b });
+      expect(draft?.tool === 'arrow' && draft.targets).toHaveLength(2);
+      ui.up({ x: 105, y: 5 });
+      const id = ui.getState().selection[0] ?? '';
+      expect(doc.getShape(id)?.props).toMatchObject({
+        bindStart: a,
+        bindEnd: b,
+        x1: 10,
+        y1: 5,
+        x2: 100,
+        y2: 5,
+      });
+    });
+
+    it('leaves free ends unbound, and never binds both ends to one shape', () => {
+      const { doc, ui, a } = setup();
+      ui.setTool('arrow');
+      ui.down({ x: 2, y: 2 }, canvas);
+      ui.up({ x: 8, y: 8 });
+      expect(doc.shapeIds()).toHaveLength(2); // too short once both ends sit on `a`
+      ui.setTool('arrow');
+      ui.down({ x: 5, y: 5 }, canvas);
+      ui.up({ x: 50, y: 50 });
+      const id = ui.getState().selection[0] ?? '';
+      expect(doc.getShape(id)?.props).toMatchObject({ bindStart: a, x2: 50, y2: 50 });
+      expect(doc.getShape(id)?.props.bindEnd).toBeUndefined();
+    });
+
+    it('moving a bound shape re-stores the arrow ends in the same transaction', () => {
+      const { doc, ui, a, b, events } = setup();
+      ui.setTool('arrow');
+      ui.down({ x: 5, y: 5 }, canvas);
+      ui.up({ x: 105, y: 5 });
+      const arrow = ui.getState().selection[0] ?? '';
+      events.length = 0;
+      ui.down({ x: 105, y: 5 }, { kind: 'shape', id: b });
+      ui.up({ x: 205, y: 5 });
+      expect(events).toHaveLength(1);
+      expect(doc.getShape(arrow)?.props).toMatchObject({ bindStart: a, bindEnd: b, x2: 200 });
+    });
+
+    it('dragging the arrow alone detaches it from shapes that stay behind', () => {
+      const { doc, ui, store } = setup();
+      ui.setTool('arrow');
+      ui.down({ x: 5, y: 5 }, canvas);
+      ui.up({ x: 105, y: 5 });
+      const arrow = ui.getState().selection[0] ?? '';
+      ui.down({ x: 50, y: 5 }, { kind: 'shape', id: arrow });
+      ui.move({ x: 50, y: 105 });
+      expect(store.getShape(arrow)?.props).toMatchObject({ bindStart: null, y1: 105 });
+      ui.up({ x: 50, y: 105 });
+      expect(doc.getShape(arrow)?.props).toMatchObject({
+        bindStart: null,
+        bindEnd: null,
+        x1: 10,
+        y1: 105,
+        x2: 100,
+        y2: 105,
+      });
+    });
+
+    it('moving an arrow with both its shapes keeps the bindings', () => {
+      const { doc, ui, a, b } = setup();
+      ui.setTool('arrow');
+      ui.down({ x: 5, y: 5 }, canvas);
+      ui.up({ x: 105, y: 5 });
+      const arrow = ui.getState().selection[0] ?? '';
+      ui.selectAll();
+      ui.down({ x: 5, y: 5 }, { kind: 'shape', id: a });
+      ui.up({ x: 5, y: 55 });
+      expect(doc.getShape(arrow)?.props).toMatchObject({ bindStart: a, bindEnd: b, y1: 55 });
+    });
+  });
+
+  describe('pen (TZ-21)', () => {
+    it('commits one simplified path with normalized points', () => {
+      const { doc, ui, events } = setup();
+      ui.setTool('pen');
+      ui.down({ x: 200, y: 200 }, canvas);
+      for (let i = 1; i <= 50; i++) ui.move({ x: 200 + i * 2, y: 200 + i });
+      expect(ui.getState().draft).toMatchObject({ tool: 'pen' });
+      expect(events).toHaveLength(0);
+      ui.up({ x: 300, y: 250 });
+      expect(events).toHaveLength(1);
+      const id = ui.getState().selection[0] ?? '';
+      const path = doc.getShape(id);
+      expect(path?.type).toBe('path');
+      expect(path?.props).toMatchObject({ x: 200, y: 200, w: 100, h: 50 });
+      expect(path?.points).toEqual([
+        [0, 0],
+        [1, 1],
+      ]);
+      expect(ui.getState()).toMatchObject({ tool: 'select', draft: null });
+    });
+
+    it('a click draws a dot', () => {
+      const { doc, ui } = setup();
+      ui.setTool('pen');
+      ui.down({ x: 300, y: 300 }, canvas);
+      ui.up({ x: 300, y: 300 });
+      const id = ui.getState().selection[0] ?? '';
+      expect(doc.getShape(id)?.points).toEqual([
+        [0, 0],
+        [0, 0],
+      ]);
+    });
+  });
+
+  describe('frames (TZ-21)', () => {
+    function framed() {
+      const env = setup();
+      env.ui.setTool('frame');
+      env.ui.down({ x: -20, y: -20 }, canvas);
+      env.ui.up({ x: 50, y: 50 });
+      const frame = env.ui.getState().selection[0] ?? '';
+      return { ...env, frame };
+    }
+
+    it('adopts the shapes whose center it covers', () => {
+      const { doc, a, b, frame } = framed();
+      expect(doc.getShape(frame)?.type).toBe('frame');
+      expect(doc.getProp(a, 'parentFrame')).toBe(frame);
+      expect(doc.getProp(b, 'parentFrame')).toBeUndefined();
+    });
+
+    it('new shapes drawn inside join it', () => {
+      const { doc, ui, frame } = framed();
+      ui.setTool('rect');
+      ui.down({ x: 20, y: 20 }, canvas);
+      ui.up({ x: 40, y: 40 });
+      const id = ui.getState().selection[0] ?? '';
+      expect(doc.getProp(id, 'parentFrame')).toBe(frame);
+    });
+
+    it('moves its children with it, in one transaction', () => {
+      const { doc, ui, a, b, frame, events } = framed();
+      events.length = 0;
+      ui.down({ x: 40, y: 40 }, { kind: 'shape', id: frame });
+      ui.up({ x: 140, y: 40 });
+      expect(events).toHaveLength(1);
+      expect(doc.getShape(frame)?.props).toMatchObject({ x: 80 });
+      expect(doc.getShape(a)?.props).toMatchObject({ x: 100, parentFrame: frame });
+      expect(doc.getShape(b)?.props).toMatchObject({ x: 100 }); // not a child
+    });
+
+    it('shapes dragged out leave it, and dragged in join it', () => {
+      const { doc, ui, a, b, frame } = framed();
+      ui.select([a]);
+      ui.down({ x: 5, y: 5 }, { kind: 'shape', id: a });
+      ui.up({ x: 305, y: 5 });
+      expect(doc.getProp(a, 'parentFrame')).toBeNull();
+      ui.down({ x: 105, y: 5 }, { kind: 'shape', id: b });
+      ui.up({ x: 15, y: 15 });
+      expect(doc.getProp(b, 'parentFrame')).toBe(frame);
+    });
+
+    it('deleting a frame deletes its children', () => {
+      const { doc, ui, a, b, frame } = framed();
+      ui.select([frame]);
+      ui.deleteSelection();
+      expect(doc.isVisible(frame)).toBe(false);
+      expect(doc.isVisible(a)).toBe(false);
+      expect(doc.isVisible(b)).toBe(true);
+    });
+
+    it('arrow keys nudge a frame with its children', () => {
+      const { doc, ui, a, frame } = framed();
+      ui.select([frame]);
+      ui.nudge(10, 0);
+      expect(doc.getShape(a)?.props).toMatchObject({ x: 10 });
+      expect(doc.getProp(a, 'parentFrame')).toBe(frame);
+    });
+  });
 });

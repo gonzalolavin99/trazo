@@ -37,7 +37,13 @@ button.primary:disabled {
 }
 
 .board-bar {
+  /* One fixed-height row: the canvas must not move under a gesture when the
+     status text or the tool set changes width (it would shift every point). */
   display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
@@ -52,6 +58,7 @@ button.primary:disabled {
 
 .toolbar {
   display: flex;
+  flex-shrink: 0;
   gap: var(--space-1);
 }
 
@@ -72,6 +79,7 @@ button.primary:disabled {
 
 .status {
   color: var(--color-text-muted);
+  flex-shrink: 0;
 }
 
 .status[data-status='offline'] {
@@ -122,6 +130,38 @@ button.primary:disabled {
 
 .overlay .marquee {
   fill: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.overlay .draft-head,
+.overlay .draft-pen,
+.overlay .bind-target {
+  pointer-events: none;
+}
+
+.overlay .draft-head {
+  fill: var(--color-accent);
+}
+
+.overlay .draft-pen {
+  fill: none;
+  stroke: #3157d5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.overlay .bind-target {
+  fill: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  stroke: var(--color-accent);
+}
+
+.canvas .frame-label {
+  font-size: 13px;
+  fill: #6b7280;
+  user-select: none;
+}
+
+.canvas rect.frame {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.08));
 }
 
 .overlay .handle {
