@@ -24,7 +24,7 @@ export interface PersistenceOptions {
 }
 
 export class Persistence {
-  readonly #storage: Pick<OfflineStorage, 'append' | 'saveSnapshot'>;
+  readonly #storage: Pick<OfflineStorage, 'append' | 'saveSnapshot' | 'forget'>;
   readonly #board: string;
   readonly #source: SyncSource;
   readonly #saveMs: number;
@@ -39,7 +39,7 @@ export class Persistence {
   readonly #cleanups: (() => void)[] = [];
 
   constructor(
-    storage: Pick<OfflineStorage, 'append' | 'saveSnapshot'>,
+    storage: Pick<OfflineStorage, 'append' | 'saveSnapshot' | 'forget'>,
     board: string,
     source: SyncSource,
     options: PersistenceOptions = {},
@@ -52,6 +52,8 @@ export class Persistence {
     this.#now = options.now ?? Date.now;
     this.#onError = options.onError ?? (() => undefined);
   }
+
+  #discarded = false;
 
   start(): void {
     let unwatch = this.#watch(this.#doc);
@@ -81,8 +83,20 @@ export class Persistence {
     });
   }
 
+  /**
+   * Stops for good and deletes this replica's offline copy, after pending
+   * writes (TOO_FAR_BEHIND: the copy can never be merged, PLAN §7.3).
+   */
+  async discard(): Promise<void> {
+    this.stop();
+    this.#discarded = true;
+    await this.flush();
+    await this.#storage.forget(this.#board, this.#doc.replicaId);
+  }
+
   /** Saves a snapshot now (page hidden, before unload) and waits for every pending write. */
   save(): Promise<void> {
+    if (this.#discarded) return this.flush();
     clearTimeout(this.#timer);
     this.#timer = undefined;
     const doc = this.#doc;

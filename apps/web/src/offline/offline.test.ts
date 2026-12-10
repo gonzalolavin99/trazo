@@ -171,6 +171,7 @@ describe('Persistence', () => {
     const failing = {
       append: () => Promise.reject(new Error('quota')),
       saveSnapshot: vi.fn(() => Promise.resolve()),
+      forget: () => Promise.resolve(),
     };
     const onError = vi.fn();
     const p = new Persistence(failing, 'b', src, { onError });

@@ -8,7 +8,11 @@ afterAll(() => t.drop());
 
 describe('migrations', () => {
   it('apply from an empty database and are idempotent', async () => {
-    expect(await migrateToLatest(t.db)).toEqual(['0001_init', '0002_row_level_security']);
+    expect(await migrateToLatest(t.db)).toEqual([
+      '0001_init',
+      '0002_row_level_security',
+      '0003_gc',
+    ]);
     expect(await migrateToLatest(t.db)).toEqual([]);
     const { rows } = await sql<{ table_name: string }>`
       select table_name from information_schema.tables

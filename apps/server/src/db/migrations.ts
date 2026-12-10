@@ -82,4 +82,11 @@ export const migrations: Record<string, Migration> = {
       }
     },
   },
+
+  /** Tombstone GC (MR-14, PLAN §7.3): when a board last purged shapes. */
+  '0003_gc': {
+    async up(db: Kysely<unknown>) {
+      await db.schema.alterTable('boards').addColumn('last_gc_at', 'timestamptz').execute();
+    },
+  },
 };

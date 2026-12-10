@@ -5,12 +5,22 @@ import { createServer } from './server';
 
 const env = loadEnv();
 const db = createDb(env.DATABASE_URL, { ssl: env.DATABASE_SSL, caCert: env.DATABASE_CA_CERT });
-const { app } = await createServer({
-  db,
-  env,
-  logger: { level: env.LOG_LEVEL },
-  trustProxy: env.TRUST_PROXY,
-});
+const DAY_MS = 24 * 60 * 60 * 1000;
+const { app } = await createServer(
+  {
+    db,
+    env,
+    logger: { level: env.LOG_LEVEL },
+    trustProxy: env.TRUST_PROXY,
+  },
+  {
+    gc: env.GC_ENABLED && {
+      intervalMs: env.GC_INTERVAL_MINUTES * 60_000,
+      replicaTtlMs: env.GC_REPLICA_TTL_DAYS * DAY_MS,
+      tombstoneTtlMs: env.GC_TOMBSTONE_TTL_DAYS * DAY_MS,
+    },
+  },
+);
 
 if (env.MIGRATE_ON_BOOT) {
   const applied = await migrateToLatest(db);

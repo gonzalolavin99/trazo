@@ -16,14 +16,16 @@ browser ──https──> Vercel (static web, apps/web)
 
 ## Environment variables (server)
 
-| Name              | Production value      | Purpose                                                                 |
-| ----------------- | --------------------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`    | secret, set in Render | Postgres connection                                                     |
-| `DATABASE_SSL`    | `require`             | TLS to the pooler (`verify` + `DATABASE_CA_CERT` for full verification) |
-| `MIGRATE_ON_BOOT` | `true`                | Apply pending migrations before listening                               |
-| `TRUST_PROXY`     | `true`                | Real client IPs behind Render's proxy                                   |
-| `ALLOWED_ORIGINS` | web origins           | WebSocket/CORS allow-list                                               |
-| `PUBLIC_WEB_URL`  | web origin            | Base of the share links                                                 |
+| Name                                                                    | Production value       | Purpose                                                                                        |
+| ----------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                          | secret, set in Render  | Postgres connection                                                                            |
+| `DATABASE_SSL`                                                          | `require`              | TLS to the pooler (`verify` + `DATABASE_CA_CERT` for full verification)                        |
+| `MIGRATE_ON_BOOT`                                                       | `true`                 | Apply pending migrations before listening                                                      |
+| `TRUST_PROXY`                                                           | `true`                 | Real client IPs behind Render's proxy                                                          |
+| `ALLOWED_ORIGINS`                                                       | web origins            | WebSocket/CORS allow-list                                                                      |
+| `PUBLIC_WEB_URL`                                                        | web origin             | Base of the share links                                                                        |
+| `GC_ENABLED`                                                            | `true` (default)       | Tombstone GC + compaction (MR-14); `false` turns it off                                        |
+| `GC_REPLICA_TTL_DAYS` / `GC_TOMBSTONE_TTL_DAYS` / `GC_INTERVAL_MINUTES` | 30 / 7 / 60 (defaults) | When a replica counts as dead; how old a delete must be; how often loaded boards are collected |
 
 ## Operations
 
@@ -31,4 +33,5 @@ browser ──https──> Vercel (static web, apps/web)
 - **Rollback**: Vercel → _Deployments → Promote_ a previous one; Render → _Events → Rollback_. Migrations are forward-only and additive, so the previous server version keeps working.
 - **Health**: `/healthz` (process up), `/readyz` (database reachable).
 - **Backups**: Supabase daily backups (paid plans add PITR). Manual dump: `pg_dump "$DATABASE_URL" -Fc > trazo.dump`.
+- **GC**: logged as `gc` with `purged` / `compacted` counts. If a GC bug is suspected, set `GC_ENABLED=false` and restart: nothing else depends on it, and purged shapes stay purged (they were already deleted).
 - **Rotating the DB password**: reset it in Supabase, update `DATABASE_URL` in Render; the service restarts.

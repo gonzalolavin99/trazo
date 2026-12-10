@@ -92,8 +92,12 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - Re-inserted chars get new ids; the undo manager remembers old → new so older steps still find them.
 - Redo is the undo of the undo, with the same rules.
 
-## Planned rules
+## MR-14 — Tombstone GC and purged ids
 
-| Id    | Topic                       | Task  |
-| ----- | --------------------------- | ----- |
-| MR-14 | Tombstone GC and purged ids | TZ-24 |
+- A deleted shape may be **purged** (removed with its props and text) when the op that deleted it is covered by the _stable_ version vector — the pointwise minimum of what every live replica acknowledged, capped by what the server holds — and was received more than `GC_TOMBSTONE_TTL_DAYS` (default 7) ago. A replica is live if it was seen within `GC_REPLICA_TTL_DAYS` (default 30). `Doc.purgeCandidates(stable)` lists them; the visibility register stores the deleting op's counter for this.
+- Purged ids are remembered (`Doc.isPurged`, snapshot `purged`). Every later op on a purged shape — create included — is applied as a **counted no-op**: it advances the version vector (per-replica contiguity) and has no effect, and ops buffered waiting for that shape's create are released.
+- Every replica ends up with the same purged set: the server broadcasts `purge { shapes }`; a replica that may have missed it (unknown, or not seen since the last GC) gets a snapshot in `welcome`. A client applies the list as is, even if a late restore of its own made a shape visible again (that restore is lost everywhere alike). Undo skips purged shapes.
+- References to a purged shape (bindings, `parentFrame`) behave as references to a deleted one (MR-11, MR-12).
+- Char tombstones inside live texts are **not** purged in v1: RGA integration skips over them (MR-10) and undo re-inserts after them, so removing them could make replicas diverge. Text size is bounded by the per-op and per-board limits instead.
+- A replica unseen for longer than the replica TTL, coming back after a GC, gets `TOO_FAR_BEHIND` (final): the app offers its unsent ops as a JSON download, deletes its offline copy and reloads under a new replica id.
+- Compaction: after GC, persisted ops covered by the latest snapshot and older than the tombstone TTL are deleted, as are all but the latest snapshot.

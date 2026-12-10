@@ -4,13 +4,23 @@
  * apply → broadcast) so the order seen by clients is the order persisted.
  */
 import { randomInt } from 'node:crypto';
-import type { Op } from '@trazo/crdt';
+import type { Op, ShapeId, VersionVector } from '@trazo/crdt';
 import { Doc, HEAD, opIdKey, parseCharId, vvGet, vvSize } from '@trazo/crdt';
 import type { ErrorCode } from '@trazo/protocol';
 import { LIMITS } from '@trazo/protocol';
 import type { Db } from '../db';
 import { canonicalJson } from './canonical';
-import { insertOps, loadLatestSnapshot, loadOps, saveSnapshot } from './store';
+import {
+  compact,
+  insertOps,
+  lastGcAt,
+  loadLatestSnapshot,
+  loadOps,
+  loadReplicas,
+  markGc,
+  receivedSince,
+  saveSnapshot,
+} from './store';
 
 export const SERVER_REPLICA_ID = 'server';
 
@@ -25,19 +35,50 @@ export interface Member {
   readonly replicaId: string;
 }
 
+/** Tombstone GC policy (PLAN §7.3, MR-14). */
+export interface GcPolicy {
+  readonly now: number;
+  /** A replica not seen for this long is dead: GC stops waiting for it. */
+  readonly replicaTtlMs: number;
+  /** Deletes and ops younger than this are kept (undo, late peers, compaction). */
+  readonly tombstoneTtlMs: number;
+}
+
+export interface GcResult {
+  readonly purged: readonly ShapeId[];
+  readonly compactedOps: number;
+}
+
+/** What every replica in `vvs` has seen, capped by what `cap` holds. */
+export function stableVv(vvs: readonly VersionVector[], cap: VersionVector): VersionVector {
+  const out: Record<string, number> = {};
+  for (const [r, c] of Object.entries(cap)) {
+    out[r] = Math.min(c, ...vvs.map((vv) => vvGet(vv, r)));
+  }
+  return out;
+}
+
 export class Room<M extends Member = Member> {
   readonly members = new Set<M>();
   #queue: Promise<unknown> = Promise.resolve();
 
   /** Size of the version vector at the last snapshot. */
   #snapshotSize: number;
+  /** Version vector of the latest persisted snapshot, if any. */
+  #snapshotVv: VersionVector | undefined;
+  /** Last time GC purged shapes on this board (ms), or null. */
+  lastGcAt: number | null;
 
   private constructor(
     readonly boardId: string,
     readonly doc: Doc,
     readonly snapshotEvery: number,
+    snapshotVv: VersionVector | undefined,
+    gcAt: Date | null,
   ) {
     this.#snapshotSize = vvSize(doc.vv);
+    this.#snapshotVv = snapshotVv;
+    this.lastGcAt = gcAt?.getTime() ?? null;
   }
 
   /**
@@ -57,7 +98,13 @@ export class Room<M extends Member = Member> {
     const snapshot = await loadLatestSnapshot(db, boardId);
     const doc = snapshot ? Doc.fromSnapshot(snapshot, docOptions) : new Doc(docOptions);
     doc.applyRemote(await loadOps(db, boardId, doc.vv));
-    return new Room<M>(boardId, doc, options.snapshotEvery ?? 1000);
+    return new Room<M>(
+      boardId,
+      doc,
+      options.snapshotEvery ?? 1000,
+      snapshot?.vv,
+      await lastGcAt(db, boardId),
+    );
   }
 
   /** Runs `task` after every previously queued task; errors don't block the queue. */
@@ -98,6 +145,7 @@ export class Room<M extends Member = Member> {
       } else if (
         op.kind !== 'metaSet' &&
         !this.doc.hasShape(op.shape) &&
+        !this.doc.isPurged(op.shape) && // a no-op, but its counter must be stored (MR-14)
         !createdHere.has(op.shape)
       ) {
         return fail(`unknown shape ${op.shape}`);
@@ -140,7 +188,47 @@ export class Room<M extends Member = Member> {
 
   /** Persists a snapshot of the current state. Call inside `run`. */
   async snapshot(db: Db): Promise<void> {
-    await saveSnapshot(db, this.boardId, this.doc.snapshot());
+    const snapshot = this.doc.snapshot();
+    await saveSnapshot(db, this.boardId, snapshot);
     this.#snapshotSize = vvSize(this.doc.vv);
+    this.#snapshotVv = snapshot.vv;
+  }
+
+  /**
+   * Tombstone GC and compaction (PLAN §7.3, MR-14). Call inside `run`.
+   *
+   * Purges deleted shapes whose delete every live replica has acknowledged
+   * and that is older than the tombstone TTL; then drops persisted ops that
+   * the latest snapshot covers and that are older than the same TTL. The
+   * caller tells connected clients which shapes were purged.
+   */
+  async gc(db: Db, policy: GcPolicy): Promise<GcResult> {
+    const cutoff = new Date(policy.now - policy.tombstoneTtlMs);
+    const live = (await loadReplicas(db, this.boardId)).filter(
+      (r) => r.lastSeenAt.getTime() >= policy.now - policy.replicaTtlMs,
+    );
+    const stable = stableVv(
+      live.map((r) => r.lastAckVv),
+      this.doc.vv,
+    );
+    const candidates = this.doc.purgeCandidates(stable);
+    const recent = await receivedSince(
+      db,
+      this.boardId,
+      candidates.map((c) => c.deletedBy),
+      cutoff,
+    );
+    const purged = this.doc.purge(
+      candidates.filter((c) => !recent.has(opIdKey(c.deletedBy))).map((c) => c.shape),
+    );
+    if (purged.length > 0) {
+      await this.snapshot(db);
+      await markGc(db, this.boardId, new Date(policy.now));
+      this.lastGcAt = policy.now;
+    }
+    const compactedOps = this.#snapshotVv
+      ? await compact(db, this.boardId, this.#snapshotVv, cutoff)
+      : 0;
+    return { purged, compactedOps };
   }
 }

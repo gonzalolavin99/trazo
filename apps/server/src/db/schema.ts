@@ -11,6 +11,8 @@ export interface BoardsTable {
   view_token_hash: Buffer;
   created_at: Timestamp;
   last_activity_at: Timestamp;
+  /** Last time GC purged shapes (MR-14); null if never. */
+  last_gc_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }
 
 export interface OpsTable {

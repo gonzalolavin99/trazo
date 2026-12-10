@@ -213,4 +213,23 @@ describe('SyncClient', () => {
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(1);
   });
+
+  it('drops purged shapes (MR-14) and stops for good on TOO_FAR_BEHIND, keeping unsent ops', () => {
+    const doc = new Doc({ replicaId: 'me', random: seededRandom(1) });
+    const s = doc.create('rect', {});
+    doc.delete(s);
+    const socket = setup(doc);
+    socket.open();
+    socket.receive(welcome());
+    socket.receive({ type: 'purge', shapes: [s] });
+    expect(client.doc.hasShape(s)).toBe(false);
+    expect(client.unsentOps().map((op) => op.id.c)).toEqual([1, 2]);
+    socket.receive({
+      type: 'error',
+      code: 'TOO_FAR_BEHIND',
+      message: 'cleaned up',
+      retryable: false,
+    });
+    expect(statuses.at(-1)).toMatchObject({ kind: 'error', code: 'TOO_FAR_BEHIND' });
+  });
 });

@@ -26,7 +26,7 @@ import { authorize } from '../boards';
 import type { Db } from '../db';
 import type { Rejection } from './room';
 import { Room, SERVER_REPLICA_ID } from './room';
-import { recordAck } from './store';
+import { loadReplica, recordAck } from './store';
 
 export const WS_PATH = '/ws';
 
@@ -43,9 +43,26 @@ export interface SyncOptions {
   /** Ops between two snapshots of a board. */
   readonly snapshotEvery?: number;
   readonly now?: () => number;
+  /** Tombstone GC and compaction (PLAN §7.3, MR-14); `false` turns it off. */
+  readonly gc?: GcOptions | false;
 }
 
-const RETRYABLE: ReadonlySet<ErrorCode> = new Set(['TOO_FAR_BEHIND', 'RATE_LIMIT', 'INTERNAL']);
+export interface GcOptions {
+  /** How often loaded boards are collected (each also once when it loads). */
+  readonly intervalMs: number;
+  readonly replicaTtlMs: number;
+  readonly tombstoneTtlMs: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_GC: GcOptions = {
+  intervalMs: 60 * 60 * 1000,
+  replicaTtlMs: 30 * DAY_MS,
+  tombstoneTtlMs: 7 * DAY_MS,
+};
+
+// TOO_FAR_BEHIND is final for a replica id: its unsent ops cannot be merged (MR-14).
+const RETRYABLE: ReadonlySet<ErrorCode> = new Set(['RATE_LIMIT', 'INTERNAL']);
 
 /** Close codes: 1008 policy violation, 1011 server error, 4xxx application-specific. */
 const CLOSE_CODE: Partial<Record<ErrorCode, number>> = {
@@ -70,9 +87,11 @@ export class SyncServer {
   readonly #rooms = new Map<string, Promise<Room<Connection>>>();
   readonly #idleTimers = new Map<string, NodeJS.Timeout>();
   readonly #heartbeat: NodeJS.Timeout;
+  readonly #gcTimer: NodeJS.Timeout | undefined;
   readonly #connections = new Map<WebSocket, Connection>();
-  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins'>> & {
+  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc'>> & {
     allowedOrigins: ReadonlySet<string>;
+    gc: GcOptions | false;
   };
 
   constructor(options: SyncOptions) {
@@ -83,6 +102,7 @@ export class SyncServer {
       snapshotEvery: 1000,
       now: Date.now,
       ...options,
+      gc: options.gc ?? DEFAULT_GC,
       allowedOrigins: new Set(options.allowedOrigins),
     };
     this.#wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.maxMessageBytes });
@@ -90,6 +110,41 @@ export class SyncServer {
       this.#beat();
     }, this.#opts.heartbeatMs);
     this.#heartbeat.unref();
+    const gc = this.#opts.gc;
+    if (gc) {
+      this.#gcTimer = setInterval(() => {
+        for (const boardId of this.#rooms.keys()) void this.collect(boardId).catch(() => undefined);
+      }, gc.intervalMs);
+      this.#gcTimer.unref();
+    }
+  }
+
+  /**
+   * Runs tombstone GC and compaction on a loaded board and tells its members
+   * which shapes were purged (MR-14). Returns the purged ids.
+   */
+  async collect(boardId: string): Promise<readonly string[]> {
+    const gc = this.#opts.gc;
+    const loading = this.#rooms.get(boardId);
+    if (!gc || !loading) return [];
+    const room = await loading;
+    return room.run(async () => {
+      const result = await room.gc(this.#opts.db, {
+        now: this.#opts.now(),
+        replicaTtlMs: gc.replicaTtlMs,
+        tombstoneTtlMs: gc.tombstoneTtlMs,
+      });
+      if (result.purged.length > 0) {
+        this.#broadcast(room, undefined, { type: 'purge', shapes: [...result.purged] });
+      }
+      if (result.purged.length > 0 || result.compactedOps > 0) {
+        this.#opts.log.info(
+          { board: boardId, purged: result.purged.length, compacted: result.compactedOps },
+          'gc',
+        );
+      }
+      return result.purged;
+    });
   }
 
   /** Number of boards currently loaded in memory. */
@@ -120,6 +175,7 @@ export class SyncServer {
 
   async close(): Promise<void> {
     clearInterval(this.#heartbeat);
+    clearInterval(this.#gcTimer);
     for (const timer of this.#idleTimers.values()) clearTimeout(timer);
     for (const ws of this.#wss.clients) ws.close(1001, 'server shutting down');
     await new Promise<void>((resolve) => {
@@ -217,6 +273,32 @@ export class SyncServer {
       return;
     }
     const room = await this.#room(hello.board);
+    // A replica GC gave up on (dead, PLAN §7.3) cannot merge what it kept:
+    // it must start over under a new id, after offering its unsent ops.
+    const known = await loadReplica(this.#opts.db, hello.board, hello.replicaId);
+    const now = this.#opts.now();
+    const gc = this.#opts.gc;
+    const lastGc = room.lastGcAt;
+    if (
+      known &&
+      gc &&
+      lastGc !== null &&
+      known.lastSeenAt.getTime() < now - gc.replicaTtlMs &&
+      known.lastSeenAt.getTime() < lastGc
+    ) {
+      this.#fail(
+        conn,
+        'TOO_FAR_BEHIND',
+        'This board was cleaned up while this device was away; reload it',
+      );
+      return;
+    }
+    // A replica that may have missed a purge broadcast gets the snapshot,
+    // which carries the purged ids (MR-14).
+    const missedPurge =
+      room.doc.purgedCount > 0 &&
+      (!known || lastGc === null || known.lastSeenAt.getTime() < lastGc);
+    await recordAck(this.#opts.db, room.boardId, hello.replicaId, hello.vv);
     Object.assign(conn, {
       replicaId: hello.replicaId,
       name: hello.name,
@@ -231,11 +313,15 @@ export class SyncServer {
       // the snapshot instead and rebase their unsent ops on it (PROTOCOL.md).
       let missing: Op[] = [];
       let snapshot: DocSnapshot | undefined;
-      try {
-        missing = room.doc.opsSince(hello.vv);
-      } catch (error) {
-        if (!(error instanceof TooFarBehindError)) throw error;
+      if (missedPurge) {
         snapshot = room.doc.snapshot();
+      } else {
+        try {
+          missing = room.doc.opsSince(hello.vv);
+        } catch (error) {
+          if (!(error instanceof TooFarBehindError)) throw error;
+          snapshot = room.doc.snapshot();
+        }
       }
       this.#send(conn, {
         type: 'welcome',
@@ -319,7 +405,14 @@ export class SyncServer {
         snapshotEvery: this.#opts.snapshotEvery,
       });
       this.#rooms.set(boardId, room);
-      room.catch(() => this.#rooms.delete(boardId));
+      room.then(
+        () => {
+          void this.collect(boardId).catch((error: unknown) => {
+            this.#opts.log.error({ err: error, board: boardId }, 'gc failed');
+          });
+        },
+        () => this.#rooms.delete(boardId),
+      );
     }
     return room;
   }
@@ -342,7 +435,7 @@ export class SyncServer {
     if (conn.socket.readyState === WebSocket.OPEN) conn.socket.send(encodeMessage(message));
   }
 
-  #broadcast(room: Room<Connection>, except: Connection, message: ServerMessage): void {
+  #broadcast(room: Room<Connection>, except: Connection | undefined, message: ServerMessage): void {
     const frame = encodeMessage(message);
     for (const member of room.members) {
       if (member !== except && member.socket.readyState === WebSocket.OPEN)

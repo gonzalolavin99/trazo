@@ -29,6 +29,7 @@ export class TestClient {
         this.doc.applyRemote(local);
       }
       if (message.type === 'ops') this.doc.applyRemote(message.ops);
+      if (message.type === 'purge') this.doc.purge(message.shapes);
       const i = this.#waiters.findIndex((w) => w.test(message));
       if (i >= 0) this.#waiters.splice(i, 1)[0]?.resolve(message);
     });

@@ -28,8 +28,12 @@ interface ShapeRecord {
   readonly points: readonly Point[] | undefined;
   /** All property registers, including `z` (MR-06). */
   readonly props: Map<string, Register<Json>>;
-  /** Visibility register driven by create/delete/restore (MR-05). */
-  readonly visible: Register<boolean>;
+  /**
+   * Visibility register driven by create/delete/restore (MR-05). `c` is the
+   * counter of the op that wrote it, so GC can tell who has seen it (MR-14);
+   * undefined only for state loaded from snapshots that predate it.
+   */
+  readonly visible: Register<boolean> & { c: number | undefined };
   /** RGA text, created by the first text op (MR-10). */
   text: RgaText | undefined;
 }
@@ -132,6 +136,14 @@ export interface DocSnapshot {
   readonly shapes: readonly SnapshotShape[];
   /** Ops received but not yet applied. */
   readonly pending: readonly Op[];
+  /** Ids of deleted shapes removed by GC (MR-14); ops on them are no-ops. */
+  readonly purged?: readonly ShapeId[];
+}
+
+/** A deleted shape that GC may remove, and the op that deleted it (MR-14). */
+export interface PurgeCandidate {
+  readonly shape: ShapeId;
+  readonly deletedBy: OpId;
 }
 
 type SnapshotRegister = readonly [key: string, value: Json, lamport: number, replica: ReplicaId];
@@ -140,7 +152,9 @@ interface SnapshotShape {
   readonly id: ShapeId;
   readonly type: ShapeType;
   readonly points?: readonly Point[];
-  readonly visible: readonly [value: boolean, lamport: number, replica: ReplicaId];
+  readonly visible:
+    | readonly [value: boolean, lamport: number, replica: ReplicaId]
+    | readonly [value: boolean, lamport: number, replica: ReplicaId, counter: number];
   readonly props: readonly SnapshotRegister[];
   readonly text?: readonly SnapshotChar[];
 }
@@ -155,6 +169,8 @@ export class Doc {
   #vv: VersionVector = EMPTY_VV;
 
   readonly #shapes = new Map<ShapeId, ShapeRecord>();
+  /** Deleted shapes removed by GC (MR-14). */
+  readonly #purged = new Set<ShapeId>();
   readonly #meta = new Map<string, Register<Json>>();
 
   /** Applied ops per replica, in counter order; `base` is the counter of `ops[0]`. */
@@ -207,6 +223,68 @@ export class Doc {
   /** Whether the shape exists (it may be deleted). */
   hasShape(id: ShapeId): boolean {
     return this.#shapes.has(id);
+  }
+
+  /** Whether GC removed this (deleted) shape: ops on it are no-ops (MR-14). */
+  isPurged(id: ShapeId): boolean {
+    return this.#purged.has(id);
+  }
+
+  /** Number of shapes removed by GC. */
+  get purgedCount(): number {
+    return this.#purged.size;
+  }
+
+  /**
+   * Deleted shapes whose deletion every replica summarized by `stable` has
+   * seen (its op is covered by `stable`): the only ones GC may remove (MR-14).
+   * `stable` should be the pointwise minimum of what live replicas acked.
+   */
+  purgeCandidates(stable: VersionVector): PurgeCandidate[] {
+    const out: PurgeCandidate[] = [];
+    for (const shape of this.#shapes.values()) {
+      const { value, ts, c } = shape.visible;
+      if (value || c === undefined || vvGet(stable, ts.r) < c) continue;
+      out.push({ shape: shape.id, deletedBy: { r: ts.r, c } });
+    }
+    return out.sort((a, b) => (a.shape < b.shape ? -1 : 1));
+  }
+
+  /** Ids removed by GC, sorted. */
+  purgedIds(): ShapeId[] {
+    return [...this.#purged].sort();
+  }
+
+  /**
+   * Removes shapes for good (MR-14) and remembers their ids, so later ops on
+   * them are dropped instead of waiting forever. GC only picks deleted shapes
+   * ({@link purgeCandidates}); a client applies the server's list as is, even
+   * if a late restore of its own made one visible again, so every replica
+   * ends with the same state. Ids it never saw are remembered too. Returns
+   * the ids newly purged.
+   */
+  purge(ids: Iterable<ShapeId>): ShapeId[] {
+    const removed: ShapeId[] = [];
+    for (const id of ids) {
+      if (this.#purged.has(id)) continue;
+      this.#shapes.delete(id);
+      this.#purged.add(id);
+      removed.push(id);
+    }
+    if (removed.length === 0) return removed;
+    // Ops waiting for a purged create are now ready (as no-ops).
+    const waiting: ReplicaId[] = [];
+    for (const id of removed) {
+      const replicas = this.#waitingOn.get(id);
+      if (replicas) {
+        this.#waitingOn.delete(id);
+        waiting.push(...replicas);
+      }
+    }
+    const { applied, shapes } = this.#drain(waiting);
+    for (const id of removed) shapes.add(id);
+    this.#emit({ origin: 'remote', ops: applied, shapes, meta: false });
+    return removed;
   }
 
   /** Ids of every known shape, deleted ones included, in id order. */
@@ -536,10 +614,16 @@ export class Doc {
       candidates.add(r);
     }
 
+    const { applied, shapes, meta } = this.#drain([...candidates]);
+    if (applied.length > 0) this.#emit({ origin: 'remote', ops: applied, shapes, meta });
+    return { applied: applied.length, buffered: this.#pendingCount, duplicates };
+  }
+
+  /** Applies every buffered op of `work`'s replicas that became ready, transitively. */
+  #drain(work: ReplicaId[]): { applied: Op[]; shapes: Set<ShapeId>; meta: boolean } {
     const applied: Op[] = [];
     const shapes = new Set<ShapeId>();
     let meta = false;
-    const work = [...candidates];
     while (work.length > 0) {
       const r = work.pop() as ReplicaId;
       const queue = this.#pending.get(r);
@@ -570,9 +654,7 @@ export class Doc {
         }
       }
     }
-
-    if (applied.length > 0) this.#emit({ origin: 'remote', ops: applied, shapes, meta });
-    return { applied: applied.length, buffered: this.#pendingCount, duplicates };
+    return { applied, shapes, meta };
   }
 
   /**
@@ -581,6 +663,7 @@ export class Doc {
    */
   #missingDependency(op: Op): string | undefined {
     if (op.kind === 'create' || op.kind === 'metaSet') return undefined;
+    if (this.#purged.has(op.shape)) return undefined; // applied as a no-op
     if (!this.#shapes.has(op.shape)) return op.shape;
     const refs = op.kind === 'textInsert' ? [op.after] : op.kind === 'textDelete' ? op.targets : [];
     for (const ref of refs) {
@@ -597,6 +680,12 @@ export class Doc {
   /** Applies a ready op (contiguous and dependencies present). */
   #apply(op: Op): { shape: ShapeId | undefined; meta: boolean } {
     const ts = opTimestamp(op);
+    const shapeId = op.kind === 'create' ? opIdKey(op.id) : opShape(op);
+    if (shapeId !== undefined && this.#purged.has(shapeId)) {
+      // MR-14: the shape is gone; the op still counts (per-replica contiguity).
+      this.#appendToLog(op);
+      return { shape: undefined, meta: false };
+    }
     switch (op.kind) {
       case 'create': {
         const id = opIdKey(op.id);
@@ -608,7 +697,7 @@ export class Doc {
           type: op.type,
           points: op.points,
           props,
-          visible: { value: true, ts },
+          visible: { value: true, ts, c: op.id.c },
           text: undefined,
         });
         break;
@@ -627,6 +716,7 @@ export class Doc {
         if (compareTimestamps(ts, visible.ts) > 0) {
           visible.value = op.kind === 'restore';
           visible.ts = ts;
+          visible.c = op.id.c;
         }
         break;
       }
@@ -682,7 +772,10 @@ export class Doc {
         id: s.id,
         type: s.type,
         ...(s.points ? { points: s.points } : {}),
-        visible: [s.visible.value, s.visible.ts.lamport, s.visible.ts.r],
+        visible:
+          s.visible.c === undefined
+            ? [s.visible.value, s.visible.ts.lamport, s.visible.ts.r]
+            : [s.visible.value, s.visible.ts.lamport, s.visible.ts.r, s.visible.c],
         props: snapshotRegisters(s.props),
         ...(s.text ? { text: s.text.snapshot() } : {}),
       }));
@@ -696,6 +789,7 @@ export class Doc {
       meta: snapshotRegisters(this.#meta),
       shapes,
       pending,
+      ...(this.#purged.size > 0 ? { purged: [...this.#purged].sort() } : {}),
     };
   }
 
@@ -738,16 +832,17 @@ export class Doc {
     for (const s of snapshot.shapes) {
       const props = new Map<string, Register<Json>>();
       for (const [key, value, lamport, r] of s.props) props.set(key, { value, ts: { lamport, r } });
-      const [visible, lamport, r] = s.visible;
+      const [visible, lamport, r, c] = s.visible;
       doc.#shapes.set(s.id, {
         id: s.id,
         type: s.type,
         points: s.points,
         props,
-        visible: { value: visible, ts: { lamport, r } },
+        visible: { value: visible, ts: { lamport, r }, c },
         text: s.text ? RgaText.fromSnapshot(s.text) : undefined,
       });
     }
+    for (const id of snapshot.purged ?? []) doc.#purged.add(id);
     doc.applyRemote(snapshot.pending);
     return doc;
   }

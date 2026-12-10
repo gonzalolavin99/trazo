@@ -85,6 +85,23 @@ export class OfflineStorage {
     await Promise.all([...writes, tx.done]);
   }
 
+  /** Deletes a replica's snapshot and outbox and takes it out of the board's pool. */
+  async forget(board: string, replica: string): Promise<void> {
+    const key = keyOf(board, replica);
+    const tx = this.#db.transaction(['snapshots', 'outbox', 'pools'], 'readwrite');
+    const pools = tx.objectStore('pools');
+    const ids = (await pools.get(board)) ?? [];
+    await Promise.all([
+      tx.objectStore('snapshots').delete(key),
+      tx.objectStore('outbox').delete(IDBKeyRange.bound([key, 0], [key, Infinity])),
+      pools.put(
+        ids.filter((id) => id !== replica),
+        board,
+      ),
+      tx.done,
+    ]);
+  }
+
   async pool(board: string): Promise<readonly string[]> {
     return (await this.#db.get('pools', board)) ?? [];
   }

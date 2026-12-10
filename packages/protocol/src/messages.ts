@@ -106,6 +106,11 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     ...presenceFields,
   }),
   z.strictObject({ type: z.literal('leave'), replicaId: replicaIdSchema }),
+  /** GC removed these deleted shapes (MR-14); clients drop them too. */
+  z.strictObject({
+    type: z.literal('purge'),
+    shapes: z.array(shapeIdSchema).min(1).max(LIMITS.maxShapesPerBoard),
+  }),
   z.strictObject({
     type: z.literal('error'),
     code: z.enum(ERROR_CODES),

@@ -37,6 +37,16 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    /** Tombstone GC and compaction (PLAN §7.3); `false` disables it (RUNBOOK). */
+    GC_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** Days without contact after which a replica is dead and GC stops waiting for it. */
+    GC_REPLICA_TTL_DAYS: z.coerce.number().positive().default(30),
+    /** Days a delete (and a persisted op) is kept before it may be purged. */
+    GC_TOMBSTONE_TTL_DAYS: z.coerce.number().positive().default(7),
+    GC_INTERVAL_MINUTES: z.coerce.number().positive().default(60),
     /** Behind a reverse proxy (Render, Fly…): trust X-Forwarded-* headers. */
     TRUST_PROXY: z
       .enum(['true', 'false'])

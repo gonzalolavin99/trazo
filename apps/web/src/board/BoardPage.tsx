@@ -12,6 +12,7 @@ import { t } from '../i18n/en';
 import { loadIdentity, syncUrl } from '../sync/identity';
 import type { SyncStatus } from '../sync/client';
 import type { PresenceFields, PresenceStore } from '../sync/presence';
+import type { Recovery } from '../sync/useSync';
 import { useSync } from '../sync/useSync';
 import { resolveAccess } from './access';
 import type { Camera } from './camera';
@@ -45,7 +46,7 @@ function targetOf(el: EventTarget | null): Target {
 export function BoardPage({ boardId }: { readonly boardId: string }) {
   const access = useMemo(() => resolveAccess(boardId, location, localStorage), [boardId]);
   const identity = useMemo(() => loadIdentity(localStorage, cryptoRandom), []);
-  const { store, status, live } = useSync({
+  const { store, status, live, recovery } = useSync({
     url: syncUrl(location, import.meta.env.VITE_SYNC_URL as string | undefined),
     boardId,
     token: access?.token,
@@ -59,6 +60,9 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
         {t.missingToken}
       </p>
     );
+  }
+  if (status.kind === 'error' && status.code === 'TOO_FAR_BEHIND' && recovery) {
+    return <RecoveryDialog recovery={recovery} />;
   }
   if (!store || !live) {
     return (
@@ -75,6 +79,34 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
       presence={live.presence}
       updatePresence={live.updatePresence}
     />
+  );
+}
+
+function RecoveryDialog({ recovery }: { readonly recovery: Recovery }) {
+  const unsent = recovery.unsent();
+  return (
+    <div className="board-message recovery" role="alertdialog" aria-labelledby="recovery-title">
+      <h1 id="recovery-title">{t.recovery.title}</h1>
+      <p>{t.recovery.body(unsent)}</p>
+      <div className="row">
+        {unsent > 0 && (
+          <button
+            onClick={() => {
+              recovery.download();
+            }}
+          >
+            {t.recovery.download}
+          </button>
+        )}
+        <button
+          onClick={() => {
+            void recovery.startOver();
+          }}
+        >
+          {t.recovery.reload}
+        </button>
+      </div>
+    </div>
   );
 }
 

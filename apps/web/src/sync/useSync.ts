@@ -26,6 +26,15 @@ interface Params {
   readonly random: () => number;
 }
 
+/** What the user can do when the server refuses this replica (TOO_FAR_BEHIND, PLAN §7.3). */
+export interface Recovery {
+  /** Own ops the server never acknowledged. */
+  readonly unsent: () => number;
+  readonly download: () => void;
+  /** Forgets this device's copy of the board and reloads it from the server. */
+  readonly startOver: () => Promise<void>;
+}
+
 const EMPTY: Stored = { snapshot: undefined, outbox: [] };
 
 async function openStorage(): Promise<OfflineStorage | undefined> {
@@ -57,6 +66,7 @@ async function openDoc(
 export function useSync({ url, boardId, token, identity, newReplicaId, random }: Params) {
   const [store, setStore] = useState<BoardStore | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ kind: 'connecting', pending: 0 });
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [live, setLive] = useState<{
     readonly presence: PresenceStore;
     readonly updatePresence: (fields: PresenceFields) => void;
@@ -90,6 +100,32 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
             },
           })
         : undefined;
+      setRecovery({
+        unsent: () => client.unsentOps().length,
+        download: () => {
+          const ops = client.unsentOps();
+          const json = JSON.stringify(
+            {
+              trazo: 'unsent-ops',
+              board: boardId,
+              replica: lease.replicaId,
+              exportedAt: new Date().toISOString(),
+              ops,
+            },
+            null,
+            2,
+          );
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+          a.download = `trazo-${boardId}-unsent.json`;
+          a.click();
+        },
+        startOver: async () => {
+          client.stop();
+          await persistence?.discard();
+          location.reload();
+        },
+      });
       const save = () => {
         void persistence?.save();
       };
@@ -163,5 +199,5 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
     };
   }, [store]);
 
-  return { store, status, live };
+  return { store, status, live, recovery };
 }

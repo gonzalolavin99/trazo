@@ -18,7 +18,17 @@ export const t = {
     BOARD_NOT_FOUND: 'This board does not exist or was deleted.',
     READ_ONLY: 'This is a view-only link.',
     UPGRADE_REQUIRED: 'A new version of trazo is available. Reload the page.',
+    TOO_FAR_BEHIND: 'This board was cleaned up while this device was away.',
     generic: 'Something went wrong. Your changes are kept on this device.',
+  },
+  recovery: {
+    title: 'This device was away too long',
+    body: (n: number) =>
+      n === 0
+        ? 'The board was cleaned up in the meantime, so this copy cannot be merged. Reload to get the current board.'
+        : `The board was cleaned up in the meantime, so ${n === 1 ? 'one change' : `${n} changes`} made on this device cannot be merged. Download them to keep a copy, then reload to get the current board.`,
+    download: 'Download my changes',
+    reload: 'Reload the board',
   },
   missingToken: 'This link is missing its access key. Open the full link you were given.',
   share: { edit: 'Copy edit link', view: 'Copy view link', copied: 'Copied' },

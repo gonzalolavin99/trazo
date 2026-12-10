@@ -134,6 +134,11 @@ export class UndoManager {
     const created = new Set(step.filter((b) => b.kind === 'created').map((b) => b.shape));
     let skipped = 0;
     for (const before of [...step].reverse()) {
+      // A shape removed by GC (MR-14) can no longer be changed.
+      if (before.kind !== 'meta' && !doc.hasShape(before.shape)) {
+        skipped++;
+        continue;
+      }
       switch (before.kind) {
         case 'created':
           if (doc.lastWriter(before.shape) !== me) skipped++;

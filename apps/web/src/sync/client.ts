@@ -92,6 +92,16 @@ export class SyncClient {
     return vvGet(this.#doc.vv, this.#doc.replicaId) - vvGet(this.#serverVv, this.#doc.replicaId);
   }
 
+  /** Own ops the server has not acknowledged (offered for download on TOO_FAR_BEHIND). */
+  unsentOps(): Op[] {
+    try {
+      return this.#doc.opsSince(this.#serverVv).filter((op) => op.id.r === this.#doc.replicaId);
+    } catch (error) {
+      if (error instanceof TooFarBehindError) return [];
+      throw error;
+    }
+  }
+
   onStatus(listener: (s: SyncStatus) => void): () => void {
     this.#statusListeners.add(listener);
     return () => this.#statusListeners.delete(listener);
@@ -207,6 +217,10 @@ export class SyncClient {
         } else {
           this.#setStatus({ kind: 'error', code: message.code, message: message.message });
         }
+        break;
+      case 'purge':
+        // GC removed these shapes on the server (MR-14): every replica drops them.
+        this.#doc.purge(message.shapes);
         break;
       case 'ping':
         this.#send(message.t === undefined ? { type: 'pong' } : { type: 'pong', t: message.t });
