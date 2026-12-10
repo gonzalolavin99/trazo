@@ -59,3 +59,41 @@ jobs:
           out=$(docker run --rm trazo-server 2>&1 || true)
           echo "$out"
           grep -q "Invalid configuration" <<<"$out"
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trazo
+          POSTGRES_PASSWORD: trazo
+          POSTGRES_DB: trazo_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U trazo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://trazo:trazo@localhost:5432/trazo_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm --filter @trazo/web exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report/
+          retention-days: 7

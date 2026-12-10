@@ -21,7 +21,8 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "dev": "pnpm --parallel --filter @trazo/server --filter @trazo/web dev",
     "db:migrate": "pnpm --filter @trazo/server db:migrate",
-    "build": "pnpm --filter @trazo/web build"
+    "build": "pnpm --filter @trazo/web build",
+    "test:e2e": "pnpm --filter @trazo/web e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

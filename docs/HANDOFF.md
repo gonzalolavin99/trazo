@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-25 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-26 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,18 +23,18 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…25, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…26, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **TZ-26**: Playwright E2E in CI with two browser contexts: sync, offline + reload, undo isolation, text, arrows and frames, an axe scan. The ad-hoc scripts the previous session used are not in the repo; write proper specs under `apps/web/e2e/`.
-- Then TZ-27 (benchmarks), TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-27 (benchmarks), TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
 
 ## Local setup and checks
 
 - Node 22, pnpm 10. Postgres runs as a service in the container: `service postgresql start` (the server tests need it), then `pnpm db:migrate`.
-- `pnpm check` runs lint, format check, typecheck and all tests (332 at TZ-24). `pnpm test:fuzz` is the long simulator run.
+- `pnpm check` runs lint, format check, typecheck and all tests (346 at TZ-25). `pnpm test:fuzz` is the long simulator run.
 - `pnpm dev` starts the web app on :5173 and the server on :8787 (`apps/server/.env`). Chromium and Playwright are preinstalled for browser checks.
+- `pnpm test:e2e` runs the Playwright specs in `apps/web/e2e/` (two contexts per test; the server on :8788 and the built web app on :5174, against `DATABASE_URL`). In a fresh container the local DB needs the role first: `sudo -u postgres psql -c "CREATE ROLE trazo LOGIN SUPERUSER PASSWORD 'trazo'" -c "CREATE DATABASE trazo OWNER trazo"`.
 - CI is `.github/workflows/ci.yml` (plus CodeQL); check runs with `gh api repos/gonzalolavin99/trazo/actions/runs?head_sha=<sha>`.
 
 ## Gotchas learned
@@ -43,4 +43,5 @@ TZ-01…25, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Ve
 - Pointer capture retargets `dblclick` to the `<svg>`: hit-test with `document.elementFromPoint`.
 - Keep the board bar a single fixed-height row, or the canvas moves under an ongoing gesture.
 - Tests: no fake timers with fake-indexeddb; `afterEach(cleanup)` with testing-library; in Playwright, wait with `{ polling: 100 }`, because rAF does not run in background pages.
+- E2E: to cut the sync connection while pages still load, use `context.routeWebSocket` (see `e2e/offline.spec.ts`), not `setOffline` (it leaves the socket open). Before reloading right after a change, wait for the IndexedDB outbox write.
 - The engine is the source of truth for semantics: add an `MR-xx` rule with tests before changing merge behaviour.

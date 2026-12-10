@@ -46,6 +46,7 @@ export const t = {
     frame: 'Frame',
   },
   frameLabel: 'Frame',
+  rotate: 'Rotate',
   style: {
     panel: 'Style',
     stroke: 'Stroke',

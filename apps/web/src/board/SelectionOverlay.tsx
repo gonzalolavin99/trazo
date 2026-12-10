@@ -1,3 +1,4 @@
+import { t } from '../i18n/en';
 import type { Frame } from './transform';
 import { HANDLES, arrowHead, cornersOf, handlePoint, rotateHandlePoint } from './transform';
 import type { Draft } from './interaction';
@@ -66,12 +67,14 @@ function Handles({ frame, px }: { readonly frame: Frame; readonly px: number }) 
       <circle
         className="handle rotate"
         data-handle="rotate"
-        aria-label="Rotate"
         cx={knob.x}
         cy={knob.y}
         r={size / 2 + px}
         strokeWidth={px}
-      />
+      >
+        {/* A tooltip, not aria-label: a pointer-only handle has no role to label. */}
+        <title>{t.rotate}</title>
+      </circle>
       {HANDLES.filter((h) => !tiny || h.length === 2).map((h) => {
         const p = handlePoint(frame, h);
         return (

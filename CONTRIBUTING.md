@@ -38,7 +38,7 @@ pnpm typecheck
 pnpm format:check
 pnpm test
 pnpm test:fuzz         # more seeds (nightly)
-pnpm test:e2e
+pnpm test:e2e          # Playwright, starts its own server + web (needs Postgres)
 pnpm bench
 pnpm db:migrate
 pnpm dev
