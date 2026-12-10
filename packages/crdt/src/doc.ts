@@ -593,6 +593,20 @@ export class Doc {
   applyRemote(ops: readonly Op[]): ApplyResult {
     let duplicates = 0;
     const candidates = new Set<ReplicaId>();
+    const applied: Op[] = [];
+    const shapes = new Set<ShapeId>();
+    let meta = false;
+    // Applies what is ready so far; only ops still waiting count against the limit (MR-04).
+    const drain = () => {
+      const done = this.#drain([...candidates]);
+      candidates.clear();
+      applied.push(...done.applied);
+      for (const s of done.shapes) shapes.add(s);
+      meta ||= done.meta;
+    };
+    const emit = () => {
+      if (applied.length > 0) this.#emit({ origin: 'remote', ops: applied, shapes, meta });
+    };
     for (const op of ops) {
       if (
         !isReplicaId(op.id.r) ||
@@ -607,15 +621,22 @@ export class Doc {
         duplicates++;
         continue;
       }
-      if (this.#pendingCount >= this.#maxBuffered) throw new BufferOverflowError(this.#maxBuffered);
+      if (this.#pendingCount >= this.#maxBuffered) {
+        drain();
+        if (this.#pendingCount >= this.#maxBuffered) {
+          emit();
+          throw new BufferOverflowError(this.#maxBuffered);
+        }
+        queue = this.#pending.get(r); // the drain may have emptied and dropped it
+      }
       if (!queue) this.#pending.set(r, (queue = new Map<number, Op>()));
       queue.set(c, op);
       this.#pendingCount++;
       candidates.add(r);
     }
 
-    const { applied, shapes, meta } = this.#drain([...candidates]);
-    if (applied.length > 0) this.#emit({ origin: 'remote', ops: applied, shapes, meta });
+    drain();
+    emit();
     return { applied: applied.length, buffered: this.#pendingCount, duplicates };
   }
 

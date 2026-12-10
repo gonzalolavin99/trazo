@@ -290,6 +290,18 @@ describe('Doc — sync', () => {
     expect(() => b.applyRemote(rest)).toThrow(BufferOverflowError);
   });
 
+  it('MR-04 the buffer limit counts only ops that wait: a long ready batch applies in one call', () => {
+    const a = makeDoc('a');
+    const id = a.create('rect', { x: 0 });
+    for (let i = 1; i < 20; i++) a.set(id, 'x', i);
+    const b = new Doc({ replicaId: 'b', random: () => 0, maxBuffered: 3 });
+    const events: number[] = [];
+    b.onChange((e) => events.push(e.ops.length));
+    expect(b.applyRemote(a.opsSince({}))).toMatchObject({ applied: 20, buffered: 0 });
+    expect(b.getProp(id, 'x')).toBe(19);
+    expect(events).toEqual([20]); // still one change event per call
+  });
+
   it('rejects malformed op ids', () => {
     const b = makeDoc('b');
     const bad = { id: { r: 'a', c: 0 }, lamport: 1, kind: 'metaSet', key: 'k', value: 1 } as Op;

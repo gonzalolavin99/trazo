@@ -28,7 +28,7 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 
 - The id of a shape is the key of the op that created it: `"<counter>@<replica>"`. Two creates can never collide.
 - `set`, `setMany`, `delete` and `restore` depend on the shape's `create`. If it has not arrived, the op (and, by MR-01, every later op of the same replica) is buffered until it does.
-- The buffer is bounded (default 10 000 ops). Overflow raises `BufferOverflowError` and the replica must resync from a snapshot.
+- The buffer is bounded (default 10 000 ops). Only ops that actually wait count: a batch of any size whose ops are ready (e.g. a large offline outbox replayed at load) applies in one call. Overflow raises `BufferOverflowError` and the replica must resync from a snapshot.
 
 ## MR-05 — Delete and restore (visibility)
 
