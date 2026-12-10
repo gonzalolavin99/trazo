@@ -57,14 +57,15 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - `materialize()` returns visible shapes sorted by `(z, shapeId)` (code unit order), each with props sorted by key, and `meta` sorted by key. The output depends only on the set of applied ops, never on their delivery order.
 - Keys from the network (including `__proto__`) are stored as plain data.
 
-## MR-10 — Text (RGA)
+## MR-10 — Text (RGA tree with Fugue left children)
 
-- A shape's text is an RGA sequence of Unicode **code points**. Each char's id is `<counter>@<replica>:<offset>`: the inserting op's id plus the char's offset in that op's run.
-- `textInsert { shape, after, chars }` places the run right after `after` (a char id or `HEAD`), skipping the neighbours whose timestamp `(lamport, replica)` is greater: concurrent inserts at the same place end up newest first. The run's chars stay contiguous when integrated.
+- A shape's text is a sequence of Unicode **code points**. Each char's id is `<counter>@<replica>:<offset>`: the inserting op's id plus the char's offset in that op's run.
+- Chars form a tree; the text is its in-order walk (left children, the char, right children), siblings newest first by timestamp `(lamport, replica)`. `textInsert { shape, after, chars }` makes the run a right child of `after` (a char id or the `HEAD` root); `textInsert { shape, after, before, chars }` makes it a left child of `before` instead. Each further char of a run is the right child of the previous one, so a run stays contiguous. With right children only this is exactly RGA: concurrent inserts at the same place end up newest first.
+- The author picks the side (Fugue): to insert right after `a`, the run becomes `a`'s right child if `a` has none, otherwise a left child of `a`'s successor in text order (`RgaText.placement`). Typing forward builds a chain of right children, typing backward a chain of left children, and concurrent chains under the same char stay whole: **runs typed concurrently at the same place never interleave**, in either direction (property-tested). This replaced the v1 anomaly where backward typing interleaved (protocol 2).
 - `textDelete { shape, targets }` tombstones chars. Tombstones stay, so later ops can still reference them; deleting twice changes nothing.
-- An op waits in the causal buffer until the shape exists and every referenced char's insert op is applied. A reference that is malformed, points past the end of its run, belongs to another shape's text, or is not causally older than the op makes the op (or that target) a no-op, identically on every replica. The server rejects references to chars it has never seen, so it never buffers.
+- An op waits in the causal buffer until the shape exists and every referenced char's insert op (`after`, `before`, `targets`) is applied. A reference that is malformed, points past the end of its run, belongs to another shape's text, or is not causally older than the op makes the op (or that target) a no-op, identically on every replica. The server rejects references to chars it has never seen, so it never buffers.
 - Cursors are anchored to the char before them (`textAnchor` / `textIndex`), so they stay in place across remote edits, including deletion of the anchor char.
-- **Known anomaly**: concurrent multi-char inserts at the same place can interleave when users type backwards (always at the same index). Forward typing never interleaves. Accepted for v1 and pinned by a test; a Fugue-style algorithm is a later idea (PLAN §5.4).
+- Snapshots (format 2) store each char with its parent and side, so a replica restored from a snapshot integrates later inserts exactly like one that has the whole history.
 - `materialize()` adds `text` to a shape once it has received a text op.
 
 ## MR-11 — Arrow bindings
@@ -98,6 +99,6 @@ Notation: `ts(op) = (op.lamport, op.id.r)`, compared lexicographically (Lamport 
 - Purged ids are remembered (`Doc.isPurged`, snapshot `purged`). Every later op on a purged shape — create included — is applied as a **counted no-op**: it advances the version vector (per-replica contiguity) and has no effect, and ops buffered waiting for that shape's create are released.
 - Every replica ends up with the same purged set: the server broadcasts `purge { shapes }`; a replica that may have missed it (unknown, or not seen since the last GC) gets a snapshot in `welcome`. A client applies the list as is, even if a late restore of its own made a shape visible again (that restore is lost everywhere alike). Undo skips purged shapes.
 - References to a purged shape (bindings, `parentFrame`) behave as references to a deleted one (MR-11, MR-12).
-- Char tombstones inside live texts are **not** purged in v1: RGA integration skips over them (MR-10) and undo re-inserts after them, so removing them could make replicas diverge. Text size is bounded by the per-op and per-board limits instead.
+- Char tombstones inside live texts are **not** purged in v1: they are nodes of the text tree that later inserts hang from (MR-10) and undo re-inserts after them, so removing them could make replicas diverge. Text size is bounded by the per-op and per-board limits instead.
 - A replica unseen for longer than the replica TTL, coming back after a GC, gets `TOO_FAR_BEHIND` (final): the app offers its unsent ops as a JSON download, deletes its offline copy and reloads under a new replica id.
 - Compaction: after GC, persisted ops covered by the latest snapshot and older than the tombstone TTL are deleted, as are all but the latest snapshot.

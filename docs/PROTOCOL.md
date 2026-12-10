@@ -1,6 +1,6 @@
-# Sync protocol (v1)
+# Sync protocol (v2)
 
-Source of truth for the code: `packages/protocol` (Zod schemas). This document explains the semantics. Any incompatible change bumps `PROTOCOL_VERSION`; the server keeps accepting versions `>= MIN_PROTOCOL_VERSION`.
+Source of truth for the code: `packages/protocol` (Zod schemas). This document explains the semantics. Any incompatible change bumps `PROTOCOL_VERSION`; the server keeps accepting versions `>= MIN_PROTOCOL_VERSION`. Version 2 (Fugue text: `textInsert.before`, snapshot format 2) is the minimum: version 1 clients would place text differently, so they get `UPGRADE_REQUIRED`.
 
 ## Transport
 
@@ -69,7 +69,7 @@ client                                   server
 
 `null` as the value of a known prop (other than `z`) unsets it (undo of a first write, MR-13).
 
-Text ops (MR-10): `textInsert.after` is `HEAD` or a char id `<counter>@<replica>:<offset>`; `chars` holds 1–10 000 well-formed code points. `textDelete.targets` holds 1–10 000 char ids. Every referenced char must already be stored on the server or be created earlier in the same message by the same replica.
+Text ops (MR-10): `textInsert.after` is `HEAD` or a char id `<counter>@<replica>:<offset>`; the optional `textInsert.before` is a char id (the run becomes its left child, Fugue); `chars` holds 1–10 000 well-formed code points. `textDelete.targets` holds 1–10 000 char ids. Every referenced char must already be stored on the server or be created earlier in the same message by the same replica.
 
 ## Error codes
 

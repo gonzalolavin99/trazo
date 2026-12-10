@@ -129,7 +129,8 @@ export class TooFarBehindError extends Error {
 
 /** JSON-serializable snapshot of the full CRDT state (not the materialized view). */
 export interface DocSnapshot {
-  readonly format: 1;
+  /** 2: text chars carry their parent and side (Fugue, MR-10). */
+  readonly format: 2;
   readonly vv: VersionVector;
   readonly lamport: number;
   readonly meta: readonly SnapshotRegister[];
@@ -461,12 +462,14 @@ export class Doc {
     const ids: CharId[] = [];
     if (chars.length === 0) return ids;
     this.transact(() => {
-      let ref = after;
+      // Fugue (MR-10): the first run goes where it cannot interleave; the
+      // next ones follow it as right children (they have none yet).
+      let place = this.#shapes.get(shape)?.text?.placement(after) ?? { after };
       for (let i = 0; i < chars.length; i += MAX_TEXT_RUN) {
         const run = chars.slice(i, i + MAX_TEXT_RUN);
-        const op = this.#local({ kind: 'textInsert', shape, after: ref, chars: run.join('') });
+        const op = this.#local({ kind: 'textInsert', shape, ...place, chars: run.join('') });
         run.forEach((_, k) => ids.push(charId(op.id, k)));
-        ref = charId(op.id, run.length - 1);
+        place = { after: charId(op.id, run.length - 1) };
       }
     });
     return ids;
@@ -691,7 +694,14 @@ export class Doc {
     if (op.kind === 'create' || op.kind === 'metaSet') return undefined;
     if (this.#purged.has(op.shape)) return undefined; // applied as a no-op
     if (!this.#shapes.has(op.shape)) return op.shape;
-    const refs = op.kind === 'textInsert' ? [op.after] : op.kind === 'textDelete' ? op.targets : [];
+    const refs =
+      op.kind === 'textInsert'
+        ? op.before === undefined
+          ? [op.after]
+          : [op.after, op.before]
+        : op.kind === 'textDelete'
+          ? op.targets
+          : [];
     for (const ref of refs) {
       if (ref === HEAD) continue;
       const parsed = parseCharId(ref);
@@ -757,7 +767,7 @@ export class Doc {
         const shape = this.#shape(op.shape);
         shape.text ??= new RgaText();
         // Invalid references (MR-10) make the op a no-op on every replica alike.
-        shape.text.insert(op.after, op.id, ts, codePoints(op.chars));
+        shape.text.insert(op.after, op.id, ts, codePoints(op.chars), op.before);
         break;
       }
       case 'textDelete': {
@@ -813,7 +823,7 @@ export class Doc {
       .flatMap((queue) => [...queue.values()])
       .sort((a, b) => compareTimestamps(opTimestamp(a), opTimestamp(b)));
     return {
-      format: 1,
+      format: 2,
       vv: this.#vv,
       lamport: this.#clock.value,
       meta: snapshotRegisters(this.#meta),
@@ -836,7 +846,7 @@ export class Doc {
     retained: readonly Op[] = [],
   ): Doc {
     const format: unknown = snapshot.format; // snapshots come from storage: check at runtime
-    if (format !== 1) throw new Error(`Unsupported snapshot format: ${JSON.stringify(format)}`);
+    if (format !== 2) throw new Error(`Unsupported snapshot format: ${JSON.stringify(format)}`);
     const doc = new Doc(options);
     doc.#vv = snapshot.vv;
     if (snapshot.lamport > 0) doc.#clock.observe(snapshot.lamport);

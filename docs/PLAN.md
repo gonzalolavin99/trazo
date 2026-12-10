@@ -158,7 +158,7 @@ Each `(shape, key)` stores `{ value, ts: (lamport, replicaId) }`. Incoming write
 - Each character is identified by a `CharId` = the inserting op's id + code-point offset within `chars`.
 - Insert `after` a char id (or `HEAD`). Concurrent inserts after the same char are ordered by descending `(lamport, replicaId)` — standard RGA. Characters of one `textInsert` are a contiguous run (they share the op's timestamp), which also keeps the RGA tree small.
 - Delete marks chars as tombstones.
-- Known anomaly: RGA can interleave concurrent multi-character inserts at the same position. Accept for v1, **document it**, and add a test that demonstrates it. Stretch goal (later idea): switch to a Fugue-style algorithm that avoids interleaving.
+- Known anomaly: RGA can interleave concurrent multi-character inserts at the same position. ~~Accept for v1~~ Fixed before the first deploy: Fugue-style left children (MR-10), so concurrent runs never interleave.
 - Local editing API converts `(index, text)` from the textarea into ops and back, with cursor position preserved across remote edits (map index → char id → index).
 - (r2) Internal representation: a linked list of runs with an index (e.g. skip list / B-tree keyed by visible length) so index↔id lookups are `O(log n)`; start with the simple version and switch only if the benchmark in §11 demands it.
 
@@ -427,7 +427,7 @@ One task = one PR titled `TZ-xx: …`, tests included, CI green, dependencies me
 
 ### Later ideas
 
-- Fugue-style text algorithm (no interleaving) behind the same API.
+- ~~Fugue-style text algorithm (no interleaving) behind the same API.~~ Done (MR-10, protocol 2).
 - Binary encoding for ops and snapshots.
 - Canvas/WebGL renderer for huge boards.
 - End-to-end encrypted boards (server stores opaque ops; requires client-side snapshots).

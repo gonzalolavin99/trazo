@@ -23,7 +23,7 @@ Real-time **collaborative whiteboard** that keeps working **offline** and merges
 - Lamport clocks and version vectors for delta sync.
 - Last-writer-wins registers per shape property, tombstones with restore.
 - Fractional indexing for z-order.
-- RGA sequence CRDT for collaborative text.
+- A sequence CRDT for collaborative text (RGA tree with Fugue left children: concurrent typing never interleaves).
 - Snapshots, compaction and conservative tombstone garbage collection.
 
 Correctness is checked by a **network simulator**: many replicas, thousands of random operations, messages delayed, reordered, duplicated and partitioned — every replica must end in the same state. Failures shrink to a minimal reproducing sequence.
@@ -40,6 +40,7 @@ Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm benc
 | Join the same board from a snapshot                                   | < 500 ms | ~70 ms                   |
 | Create 20 000 shapes locally                                          | < 500 ms | ~55 ms                   |
 | Type 10 000 characters into one text                                  | < 500 ms | ~100 ms                  |
+| Type 10 000 characters, each one at the start                         | < 500 ms | ~100 ms                  |
 | Pan a board of 2 048 shapes                                           | ≥ 30 fps | 60 fps (p95 frame 17 ms) |
 
 ## Mutation testing

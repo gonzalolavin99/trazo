@@ -422,7 +422,8 @@ describe('Doc — snapshots', () => {
   });
 
   it('rejects unknown snapshot formats', () => {
-    const snap = { ...makeDoc('a').snapshot(), format: 2 } as unknown as ReturnType<
+    // Format 1 (before Fugue text) cannot be read: its chars have no parents.
+    const snap = { ...makeDoc('a').snapshot(), format: 1 } as unknown as ReturnType<
       Doc['snapshot']
     >;
     expect(() => Doc.fromSnapshot(snap, { replicaId: 'a', random: () => 0 })).toThrow(/format/);

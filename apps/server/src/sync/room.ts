@@ -153,7 +153,13 @@ export class Room<M extends Member = Member> {
       // Text ops may only reference chars the server has, or that this
       // message created before them: the server never buffers (MR-10).
       const refs =
-        op.kind === 'textInsert' ? [op.after] : op.kind === 'textDelete' ? op.targets : [];
+        op.kind === 'textInsert'
+          ? op.before === undefined
+            ? [op.after]
+            : [op.after, op.before]
+          : op.kind === 'textDelete'
+            ? op.targets
+            : [];
       for (const ref of refs) {
         if (ref === HEAD) continue;
         const target = parseCharId(ref)?.op;

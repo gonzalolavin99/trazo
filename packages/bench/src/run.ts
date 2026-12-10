@@ -109,6 +109,16 @@ const cases: Case[] = [
       for (let i = 0; i < 10_000; i++) doc.insertText(id, i, 'a');
     },
   },
+  {
+    name: 'type-10k-backward',
+    what: 'type 10 000 characters, each one at the start (Fugue left children)',
+    runs: 5,
+    setup: () => () => {
+      const doc = fresh();
+      const id = doc.create('text', { x: 0, y: 0, w: 100, h: 20 });
+      for (let i = 0; i < 10_000; i++) doc.insertText(id, 0, 'a');
+    },
+  },
 ];
 
 const results: Record<string, number> = {};

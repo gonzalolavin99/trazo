@@ -143,6 +143,7 @@ const textInsertOp = z.strictObject({
   kind: z.literal('textInsert'),
   shape: shapeIdSchema,
   after: z.union([z.literal(HEAD), charIdSchema]),
+  before: charIdSchema.optional(),
   // Cheap UTF-16 bound first, then the exact code-point count.
   chars: z
     .string()

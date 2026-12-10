@@ -1,18 +1,26 @@
 /**
- * RGA text sequence (docs/PLAN.md §5.4, docs/MERGE_RULES.md MR-10).
+ * Collaborative text (docs/PLAN.md §5.4, docs/MERGE_RULES.md MR-10): an RGA
+ * tree with Fugue's left children, so concurrent runs never interleave.
  *
  * Every character has a {@link CharId}: the id of the op that inserted it plus
- * its code-point offset in that op's run. An insert goes right after its
- * reference character, skipping the neighbours that have a greater timestamp
- * (they were inserted concurrently at the same place and win the left spot).
+ * its code-point offset in that op's run. Characters form a tree. An insert
+ * becomes a right child of its `after` char (or of the HEAD root) or, when the
+ * op names a `before` char, a left child of it. The text is the in-order walk
+ * of the tree (left children, the char, right children); siblings are ordered
+ * newest first by timestamp. With right children only this is exactly RGA.
+ * Within a run, each char is the right child of the previous one.
+ *
+ * The author chooses the side (Fugue): to insert right after char `a`, the run
+ * goes under `a` as a right child if `a` has none yet, otherwise as a left
+ * child of `a`'s in-order successor. Someone typing forward builds a chain of
+ * right children, someone typing backward a chain of left children, and two
+ * concurrent chains under the same char stay whole.
+ *
  * Deleted characters stay as tombstones so later ops can still refer to them.
+ * Indices count Unicode code points, never UTF-16 units.
  *
- * Indices in this API count Unicode code points, never UTF-16 units, so a
- * character id never points inside a surrogate pair.
- *
- * The representation is a flat array: O(n) per operation, simple and fast
- * enough for shape labels and sticky notes. PLAN §5.4 allows switching to an
- * indexed tree if the benchmarks (§11) ever ask for it.
+ * The visible order is kept in a flat array next to the tree: O(n) per
+ * operation, enough for shape labels and sticky notes.
  */
 import type { OpId, ReplicaId, Timestamp } from './ids';
 import { compareTimestamps, isPositiveSafeInteger, isReplicaId, opIdKey } from './ids';
@@ -51,14 +59,63 @@ interface CharNode {
   readonly ch: string;
   readonly ts: Timestamp;
   deleted: boolean;
+  /** Parent char, or null for the HEAD root. */
+  parent: CharNode | null;
+  readonly side: Side;
+  /** Children on each side, newest first. */
+  readonly left: CharNode[];
+  readonly right: CharNode[];
 }
 
-/** Serialized char: id, code point, Lamport of its insert, deleted flag. */
-export type SnapshotChar = readonly [id: CharId, ch: string, lamport: number, deleted: 0 | 1];
+type Side = 'left' | 'right';
+
+/**
+ * Serialized char, in text order: id, code point, Lamport of its insert,
+ * deleted flag, parent (a char id or HEAD) and side (0 right, 1 left).
+ */
+export type SnapshotChar = readonly [
+  id: CharId,
+  ch: string,
+  lamport: number,
+  deleted: 0 | 1,
+  parent: CharRef,
+  side: 0 | 1,
+];
+
+/** Where a new run goes: right after `after`, or as a left child of `before` (Fugue). */
+export interface Placement {
+  readonly after: CharRef;
+  readonly before?: CharId;
+}
+
+/** Inserts `node` among `siblings`, keeping them newest first; returns its index. */
+function addSibling(siblings: CharNode[], node: CharNode): number {
+  let i = 0;
+  while (i < siblings.length && compareTimestamps((siblings[i] as CharNode).ts, node.ts) > 0) i++;
+  siblings.splice(i, 0, node);
+  return i;
+}
+
+/** First char of a subtree in text order. */
+function firstOf(node: CharNode): CharNode {
+  let n = node;
+  while (n.left.length > 0) n = n.left[0] as CharNode;
+  return n;
+}
+
+/** Last char of a subtree in text order. */
+function lastOf(node: CharNode): CharNode {
+  let n = node;
+  while (n.right.length > 0) n = n.right[n.right.length - 1] as CharNode;
+  return n;
+}
 
 export class RgaText {
-  #nodes: CharNode[] = [];
+  /** Every char, in text order. */
+  readonly #nodes: CharNode[] = [];
   readonly #byId = new Map<CharId, CharNode>();
+  /** Right children of the HEAD root (no char comes before HEAD). */
+  readonly #top: CharNode[] = [];
   #visible = 0;
 
   /** Number of visible code points. */
@@ -77,32 +134,81 @@ export class RgaText {
   }
 
   /**
-   * Integrates the run `chars` inserted by op `id` at `ts`, after `after`.
-   * Returns false (and changes nothing) when the op is invalid: unknown
-   * reference, or a reference that is not causally older than the op.
+   * Where to insert so the new chars come right after `after` (MR-10): as its
+   * right child when it has none, else as a left child of its successor.
    */
-  insert(after: CharRef, id: OpId, ts: Timestamp, chars: readonly string[]): boolean {
+  placement(after: CharRef): Placement {
+    const node = after === HEAD ? null : this.#byId.get(after);
+    if (node === undefined) return { after }; // unknown: the op will be a no-op anyway
+    const right = node === null ? this.#top : node.right;
+    if (right.length === 0) return { after };
+    // The successor in text order: the first char of the right subtree.
+    const next = this.#nodes[node === null ? 0 : this.#nodes.indexOf(node) + 1] as CharNode;
+    return { after, before: next.id };
+  }
+
+  /**
+   * Integrates the run `chars` inserted by op `id` at `ts`: under `before` as
+   * a left child when given, else under `after` as a right child. Returns
+   * false (and changes nothing) when the op is invalid: an unknown reference,
+   * or one that is not causally older than the op.
+   */
+  insert(
+    after: CharRef,
+    id: OpId,
+    ts: Timestamp,
+    chars: readonly string[],
+    before?: CharId,
+  ): boolean {
     if (chars.length === 0 || this.#byId.has(charId(id, 0))) return false;
-    let pos = 0;
-    if (after !== HEAD) {
-      const ref = this.#byId.get(after);
-      // Causality guarantees ts > ref.ts; enforcing it keeps every replica's
-      // result identical even for a malformed op.
-      if (!ref || compareTimestamps(ts, ref.ts) <= 0) return false;
-      pos = this.#nodes.indexOf(ref) + 1;
-    }
-    while (
-      pos < this.#nodes.length &&
-      compareTimestamps((this.#nodes[pos] as CharNode).ts, ts) > 0
-    ) {
-      pos++;
-    }
-    const run = chars.map((ch, offset): CharNode => ({
-      id: charId(id, offset),
-      ch,
+    // Causality guarantees ts > ref.ts; enforcing it keeps every replica's
+    // result identical even for a malformed op.
+    const older = (ref: CharNode | undefined): ref is CharNode =>
+      ref !== undefined && compareTimestamps(ts, ref.ts) > 0;
+    const afterNode = after === HEAD ? null : this.#byId.get(after);
+    if (afterNode !== null && !older(afterNode)) return false;
+    const beforeNode = before === undefined ? undefined : this.#byId.get(before);
+    if (before !== undefined && !older(beforeNode)) return false;
+
+    const parent = beforeNode ?? afterNode;
+    const side: Side = beforeNode ? 'left' : 'right';
+    const first: CharNode = {
+      id: charId(id, 0),
+      ch: chars[0] as string,
       ts,
       deleted: false,
-    }));
+      parent,
+      side,
+      left: [],
+      right: [],
+    };
+    const siblings = parent === null ? this.#top : parent[side];
+    const k = addSibling(siblings, first);
+    // Its place in text order: after the previous sibling's subtree, or at the
+    // start of the parent's left or right region.
+    let pos: number;
+    if (k > 0) pos = this.#nodes.indexOf(lastOf(siblings[k - 1] as CharNode)) + 1;
+    else if (side === 'right') pos = parent === null ? 0 : this.#nodes.indexOf(parent) + 1;
+    else {
+      const next = siblings[1];
+      pos = this.#nodes.indexOf(next ? firstOf(next) : (parent as CharNode));
+    }
+    const run = [first];
+    for (let offset = 1; offset < chars.length; offset++) {
+      const prev = run[offset - 1] as CharNode;
+      const node: CharNode = {
+        id: charId(id, offset),
+        ch: chars[offset] as string,
+        ts,
+        deleted: false,
+        parent: prev,
+        side: 'right',
+        left: [],
+        right: [],
+      };
+      prev.right.push(node);
+      run.push(node);
+    }
     for (const node of run) this.#byId.set(node.id, node);
     this.#nodes.splice(pos, 0, ...run);
     this.#visible += run.length;
@@ -191,19 +297,48 @@ export class RgaText {
   }
 
   snapshot(): SnapshotChar[] {
-    return this.#nodes.map((n) => [n.id, n.ch, n.ts.lamport, n.deleted ? 1 : 0] as const);
+    return this.#nodes.map(
+      (n) =>
+        [
+          n.id,
+          n.ch,
+          n.ts.lamport,
+          n.deleted ? 1 : 0,
+          n.parent === null ? HEAD : n.parent.id,
+          n.side === 'left' ? 1 : 0,
+        ] as const,
+    );
   }
 
   static fromSnapshot(chars: readonly SnapshotChar[]): RgaText {
     const text = new RgaText();
-    for (const [id, ch, lamport, deleted] of chars) {
+    const parents: CharRef[] = [];
+    for (const [id, ch, lamport, deleted, parent, side] of chars) {
       const parsed = parseCharId(id);
       if (!parsed) throw new Error(`Malformed char id in snapshot: ${id}`);
-      const node: CharNode = { id, ch, ts: { lamport, r: parsed.op.r }, deleted: deleted === 1 };
+      const node: CharNode = {
+        id,
+        ch,
+        ts: { lamport, r: parsed.op.r },
+        deleted: deleted === 1,
+        parent: null,
+        side: side === 1 ? 'left' : 'right',
+        left: [],
+        right: [],
+      };
       text.#nodes.push(node);
       text.#byId.set(id, node);
+      parents.push(parent);
       if (!node.deleted) text.#visible++;
     }
+    // Left children come before their parent in text order: link in a second pass.
+    text.#nodes.forEach((node, i) => {
+      const ref = parents[i] as CharRef;
+      const parent = ref === HEAD ? null : text.#byId.get(ref);
+      if (parent === undefined) throw new Error(`Unknown parent ${ref} in snapshot`);
+      node.parent = parent;
+      addSibling(parent === null ? text.#top : parent[node.side], node);
+    });
     return text;
   }
 }

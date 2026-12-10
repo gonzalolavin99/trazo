@@ -193,7 +193,7 @@ describe('codec', () => {
         vv: { a: 1 },
         role: 'edit',
         serverTime: 0,
-        snapshot: { format: 1, vv: {}, lamport: 0, meta: [], shapes: [], pending: [] },
+        snapshot: { format: 2, vv: {}, lamport: 0, meta: [], shapes: [], pending: [] },
       },
       { type: 'ack', vv: { a: 1 } },
       { type: 'presence', replicaId: 'r2', name: 'Bo', color: '#000000', cursor: null },

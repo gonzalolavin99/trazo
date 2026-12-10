@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '@trazo/protocol';
 import type { Op } from '@trazo/crdt';
 import { Doc, seededRandom } from '@trazo/crdt';
 import type { ClientMessage, ServerMessage } from '@trazo/protocol';
@@ -86,7 +87,7 @@ describe('SyncClient', () => {
       replicaId: 'me',
       vv: {},
       token: 'tok',
-      protocol: 1,
+      protocol: PROTOCOL_VERSION,
     });
     socket.receive(welcome());
     expect(client.status).toEqual({ kind: 'online', pending: 0 });

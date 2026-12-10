@@ -111,17 +111,74 @@ describe('concurrent text (MR-10)', () => {
     expect(['[abcxyz]', '[xyzabc]']).toContain(a.getText(id));
   });
 
-  it('documents the known anomaly: concurrent backward typing interleaves', () => {
-    const { doc: a, id } = withText();
-    const b = makeDoc('b');
-    syncInto(a, b);
-    // Each user types their word right to left, always at index 0.
-    for (const ch of 'cba') a.insertText(id, 0, ch);
-    for (const ch of 'zyx') b.insertText(id, 0, ch);
-    syncInto(a, b);
-    syncInto(b, a);
-    expect(a.getText(id)).toBe(b.getText(id));
-    expect(a.getText(id)).toBe('xaybzc'); // not "abcxyz": accepted in v1 (PLAN §5.4)
+  it('backward typing never interleaves either (Fugue left children)', () => {
+    for (const start of ['', '[]']) {
+      const { doc: a, id } = withText(start);
+      const b = makeDoc('b');
+      syncInto(a, b);
+      const at = start === '' ? 0 : 1;
+      // Each user types their word right to left, always at the same index.
+      for (const ch of 'cba') a.insertText(id, at, ch);
+      for (const ch of 'zyx') b.insertText(id, at, ch);
+      syncInto(a, b);
+      syncInto(b, a);
+      expect(a.getText(id)).toBe(b.getText(id));
+      const words = start === '' ? ['abcxyz', 'xyzabc'] : ['[abcxyz]', '[xyzabc]'];
+      expect(words).toContain(a.getText(id));
+    }
+  });
+
+  it('mixed forward and backward typing by several people never interleaves', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
+        fc.array(fc.integer({ min: 1, max: 6 }), { minLength: 3, maxLength: 3 }),
+        (backward, lengths) => {
+          const { doc: base, id } = withText('<>');
+          const docs = ['p', 'q', 'r'].map((r) => {
+            const d = makeDoc(r);
+            syncInto(base, d);
+            return d;
+          });
+          const words = docs.map((d, i) => {
+            const word = d.replicaId.repeat(lengths[i] as number);
+            for (let k = 0; k < word.length; k++) {
+              // Forward: always after what this user typed; backward: always at index 1.
+              d.insertText(id, backward[i] ? 1 : 1 + k, word[k] as string);
+            }
+            return word;
+          });
+          for (const d of docs) for (const other of docs) syncInto(d, other);
+          const text = (docs[0] as Doc).getText(id);
+          for (const d of docs) expect(d.getText(id)).toBe(text);
+          for (const word of words) expect(text).toContain(word);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a remote op with an unknown or newer `before` is a no-op on every replica', () => {
+    const t = new RgaText();
+    t.insert(HEAD, { r: 'a', c: 1 }, { lamport: 1, r: 'a' }, ['x']);
+    expect(t.insert(HEAD, { r: 'a', c: 2 }, { lamport: 2, r: 'a' }, ['y'], '9@z:0')).toBe(false);
+    expect(t.insert(HEAD, { r: 'b', c: 1 }, { lamport: 1, r: 'a' }, ['y'], '1@a:0')).toBe(false);
+    expect(t.insert(HEAD, { r: 'b', c: 1 }, { lamport: 2, r: 'b' }, ['y'], '1@a:0')).toBe(true);
+    expect(t.toString()).toBe('yx');
+  });
+
+  it('snapshots keep the tree: later concurrent inserts land the same as with the full history', () => {
+    const { doc: a, id } = withText('mid');
+    for (const ch of 'cba') a.insertText(id, 0, ch); // left children
+    const b = Doc.fromSnapshot(a.snapshot(), { replicaId: 'b', random: seededRandom(2) });
+    const c = makeDoc('c');
+    syncInto(a, c);
+    const base = a.vv;
+    for (const d of [a, b, c]) d.insertText(id, 0, d.replicaId);
+    const ops = [a, b, c].flatMap((d) => d.opsSince(base).filter((op) => op.id.r === d.replicaId));
+    for (const d of [a, b, c]) d.applyRemote(ops);
+    expect(b.getText(id)).toBe(a.getText(id));
+    expect(c.getText(id)).toBe(a.getText(id));
   });
 
   it('a delete concurrent with an insert next to it keeps the insert', () => {
@@ -265,6 +322,9 @@ describe('snapshots', () => {
   });
 
   it('RgaText rejects malformed snapshot ids', () => {
-    expect(() => RgaText.fromSnapshot([['bad', 'x', 1, 0]])).toThrow(/Malformed/);
+    expect(() => RgaText.fromSnapshot([['bad', 'x', 1, 0, HEAD, 0]])).toThrow(/Malformed/);
+    expect(() => RgaText.fromSnapshot([['1@a:0', 'x', 1, 0, '9@z:0', 0]])).toThrow(
+      /Unknown parent/,
+    );
   });
 });

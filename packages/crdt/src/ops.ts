@@ -74,11 +74,15 @@ export interface MetaSetOp extends OpBase {
   readonly value: Json;
 }
 
-/** Inserts the code points of `chars` as one run after `after` (MR-10). */
+/**
+ * Inserts the code points of `chars` as one run (MR-10): as a right child of
+ * `after`, or, when `before` is given, as a left child of `before` (Fugue).
+ */
 export interface TextInsertOp extends OpBase {
   readonly kind: 'textInsert';
   readonly shape: ShapeId;
   readonly after: CharRef;
+  readonly before?: CharId | undefined;
   readonly chars: string;
 }
 

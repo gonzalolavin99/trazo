@@ -13,9 +13,9 @@ import {
 } from './schemas';
 
 /** Wire protocol version. Bump on any incompatible change. */
-export const PROTOCOL_VERSION = 1;
-/** Oldest client protocol version the server still accepts. */
-export const MIN_PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+/** Oldest client protocol version the server still accepts (2: Fugue text, snapshot format 2). */
+export const MIN_PROTOCOL_VERSION = 2;
 
 export const ERROR_CODES = [
   'BAD_TOKEN',
@@ -82,7 +82,7 @@ export type HelloMessage = z.infer<typeof helloSchema>;
 
 /** Snapshots are produced by the server's own engine; only the envelope is checked. */
 const snapshotSchema = z.custom<DocSnapshot>(
-  (v) => typeof v === 'object' && v !== null && (v as { format?: unknown }).format === 1,
+  (v) => typeof v === 'object' && v !== null && (v as { format?: unknown }).format === 2,
   'invalid snapshot',
 );
 
