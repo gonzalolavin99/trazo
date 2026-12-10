@@ -50,6 +50,7 @@ export function Canvas({
       className="canvas"
       data-cursor={cursor}
       role="application"
+      tabIndex={0}
       aria-label={t.boardLabel}
       aria-roledescription="whiteboard"
       {...handlers}

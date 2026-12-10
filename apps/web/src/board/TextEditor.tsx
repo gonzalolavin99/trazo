@@ -99,7 +99,10 @@ export function TextEditor({ store, id, onDone }: Props) {
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
-            onDone();
+            // Keyboard users go back to the board (the blur ends the editing).
+            const board = e.currentTarget.closest('svg');
+            if (board) board.focus();
+            else onDone();
           }
           e.stopPropagation();
         }}

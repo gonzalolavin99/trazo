@@ -20,7 +20,9 @@ import { DEFAULT_CAMERA, applyWheel, panBy, zoomAt, zoomToFit } from './camera';
 import { Canvas } from './Canvas';
 import type { Target } from './interaction';
 import { Interaction, TOOLS } from './interaction';
-import { TOOL_KEYS, commandFor, isTypingTarget } from './keymap';
+import { TOOL_KEYS, commandFor, isControl, isTypingTarget } from './keymap';
+import { describePeers, describeSelection } from './announce';
+import { ShortcutSheet } from './ShortcutSheet';
 import { cryptoRandom, newReplicaId } from './replica';
 import { download, exportSvg, svgToPng } from './exporter';
 import { RemotePresence } from './RemotePresence';
@@ -146,6 +148,26 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
     () => (undo.canUndo ? 1 : 0) + (undo.canRedo ? 2 : 0),
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // Live region for screen readers (PLAN §8.6): selection changes, joins and leaves.
+  const selectionSaid = useMemo(
+    () =>
+      describeSelection(
+        ui.selection.map((id) => store.getShape(id)).filter((s) => s !== undefined),
+      ),
+    [ui.selection, store],
+  );
+  const [peersSaid, setPeersSaid] = useState('');
+  useEffect(() => {
+    let before = presence.getPeers();
+    return presence.subscribe(() => {
+      const after = presence.getPeers();
+      const said = describePeers(before, after);
+      before = after;
+      if (said.length > 0) setPeersSaid(said.join('. '));
+    });
+  }, [presence]);
   useEffect(() => {
     if (notice === null) return;
     const timer = setTimeout(() => {
@@ -213,6 +235,27 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
       const rect = svgRef.current?.getBoundingClientRect();
       return { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
     };
+    /** Pans so that a shape picked with the keyboard is on screen. */
+    const revealShape = (id: string) => {
+      const shape = store.getShape(id);
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!shape || !rect) return;
+      const b = boundsOf(shape);
+      const c = cameraRef.current;
+      const left = (b.x - c.x) * c.zoom;
+      const top = (b.y - c.y) * c.zoom;
+      const inside =
+        left >= 0 &&
+        top >= 0 &&
+        left + b.w * c.zoom <= rect.width &&
+        top + b.h * c.zoom <= rect.height;
+      if (inside) return;
+      setCamera({
+        ...c,
+        x: b.x + b.w / 2 - rect.width / 2 / c.zoom,
+        y: b.y + b.h / 2 - rect.height / 2 / c.zoom,
+      });
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       if (e.key === ' ') {
@@ -222,8 +265,21 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
       }
       const command = commandFor(e);
       if (!command) return;
+      if (command.kind === 'cycle') {
+        // Only while the board has the focus; past the last shape Tab moves on.
+        if (document.activeElement !== svgRef.current) return;
+        const id = interaction.cycle(command.back);
+        if (id === null) return;
+        e.preventDefault();
+        revealShape(id);
+        return;
+      }
+      if (command.kind === 'edit' && isControl(e.target)) return; // Enter on a button
       e.preventDefault();
       switch (command.kind) {
+        case 'help':
+          setHelpOpen(true);
+          break;
         case 'tool':
           if (canEdit || command.tool === 'select' || command.tool === 'hand') {
             interaction.setTool(command.tool);
@@ -237,7 +293,11 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
           runHistory(command.kind);
           break;
         case 'edit':
-          interaction.editSelection();
+          if (interaction.getState().selection.length > 0) interaction.editSelection();
+          else if (canEdit) {
+            const c = viewport();
+            interaction.insertAt(toBoard(c, { x: 0, y: 0 }, cameraRef.current));
+          }
           break;
         case 'duplicate':
           interaction.duplicate();
@@ -446,8 +506,30 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
         >
           {Math.round(camera.zoom * 100)}%
         </button>
+        <button
+          aria-label={t.shortcuts.open}
+          title={`${t.shortcuts.open} (?)`}
+          onClick={() => {
+            setHelpOpen(true);
+          }}
+        >
+          ?
+        </button>
         <StatusBadge status={status} />
       </header>
+      {helpOpen && (
+        <ShortcutSheet
+          onClose={() => {
+            setHelpOpen(false);
+          }}
+        />
+      )}
+      <div className="visually-hidden" role="status" aria-live="polite">
+        {selectionSaid}
+      </div>
+      <div className="visually-hidden" role="status" aria-live="polite">
+        {peersSaid}
+      </div>
       {canEdit && ui.selection.length > 0 && ui.editing === null && ui.gesture === null && (
         <StylePanel
           store={store}

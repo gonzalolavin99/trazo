@@ -342,3 +342,63 @@ button.primary:disabled {
   display: flex;
   gap: var(--space-1);
 }
+
+/* Keyboard shortcut sheet (TZ-34) */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 0.35);
+}
+
+.sheet {
+  max-width: 640px;
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow: auto;
+  padding: var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-1);
+}
+
+.sheet h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-lg);
+}
+
+.sheet h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+
+.sheet dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.sheet dl > div {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) 1fr;
+  gap: var(--space-3);
+}
+
+.sheet dd {
+  margin: 0;
+}
+
+.sheet kbd {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.sheet .primary {
+  margin-top: var(--space-6);
+}

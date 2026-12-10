@@ -81,4 +81,47 @@ export const t = {
     n === 1
       ? 'One change was kept because someone else edited it after you.'
       : `${n} changes were kept because someone else edited them after you.`,
+  a11y: {
+    shapeNames: {
+      rect: 'Rectangle',
+      ellipse: 'Ellipse',
+      line: 'Line',
+      arrow: 'Arrow',
+      path: 'Drawing',
+      text: 'Text',
+      sticky: 'Sticky note',
+      frame: 'Frame',
+    } as Readonly<Record<string, string>>,
+    shape: 'Shape',
+    selected: (what: string) => `${what} selected`,
+    selectedMany: (n: number) => `${n} shapes selected`,
+    joined: (name: string) => `${name} joined the board`,
+    left: (name: string) => `${name} left the board`,
+  },
+  shortcuts: {
+    open: 'Keyboard shortcuts',
+    title: 'Keyboard shortcuts',
+    close: 'Close',
+    groups: {
+      tools: 'Tools',
+      shapes: 'Shapes',
+      view: 'View',
+    },
+    items: {
+      enter:
+        'Edit the selected text or note; with nothing selected, add a shape of the current tool in the middle of the view',
+      cycle: 'Select the next / previous shape (the board must have the focus)',
+      nudge: 'Move the selection by 1 px (10 px with Shift)',
+      delete: 'Delete the selection',
+      selectAll: 'Select all',
+      duplicate: 'Duplicate',
+      arrange: 'Bring forward / send backward (with Shift: to front / back)',
+      undo: 'Undo / redo',
+      escape: 'Cancel, stop editing, clear the selection',
+      zoom: 'Zoom in / out / reset',
+      fit: 'Zoom to fit everything',
+      pan: 'Pan while held (or the Hand tool)',
+      help: 'Show this list',
+    },
+  },
 } as const;

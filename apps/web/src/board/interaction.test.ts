@@ -30,6 +30,34 @@ describe('Interaction', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('cycles the selection through shapes with the keyboard, then lets go', () => {
+    const { ui, a, b } = setup();
+    expect(ui.cycle()).toBe(a);
+    expect(ui.cycle()).toBe(b);
+    expect(ui.cycle()).toBeNull(); // past the last one: focus may leave the board
+    expect(ui.getState().selection).toEqual([]);
+    expect(ui.cycle(true)).toBe(b);
+    expect(ui.cycle(true)).toBe(a);
+    expect(ui.cycle(true)).toBeNull();
+    ui.select([a, b]);
+    expect(ui.cycle()).toBeNull(); // a multiple selection is left by Tab
+  });
+
+  it('inserts a shape of the current tool at a point, for keyboard users', () => {
+    const { doc, ui } = setup('rect');
+    const id = ui.insertAt({ x: 200, y: 200 });
+    expect(id && doc.getShape(id)?.props).toMatchObject({ x: 120, y: 150, w: 160, h: 100 });
+    expect(ui.getState()).toMatchObject({ tool: 'select', selection: [id] });
+    ui.setTool('arrow');
+    const arrow = ui.insertAt({ x: 0, y: 300 });
+    expect(arrow && doc.getShape(arrow)?.type).toBe('arrow');
+    ui.setTool('pen');
+    expect(ui.insertAt({ x: 0, y: 0 })).toBeUndefined();
+    ui.setTool('rect');
+    ui.setCanEdit(false);
+    expect(ui.insertAt({ x: 0, y: 0 })).toBeUndefined();
+  });
+
   it('ignores tiny drags when drawing (a click is not a shape)', () => {
     const { doc, ui } = setup('rect');
     ui.down({ x: 10, y: 10 }, canvas);

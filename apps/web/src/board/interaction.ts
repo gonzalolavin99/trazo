@@ -324,6 +324,46 @@ export class Interaction {
     this.#commitPreview(g.kind !== 'move' || g.moved);
   }
 
+  /**
+   * Selects the next (or previous) shape in paint order, for keyboard users.
+   * Past the last (or first) one the selection is cleared and `null` returned,
+   * so Tab can move the focus on instead of trapping it in the board.
+   */
+  cycle(back = false): ShapeId | null {
+    const order = this.#store.getOrder();
+    const sel = this.#state.selection;
+    const current = sel.length === 1 && sel[0] !== undefined ? order.indexOf(sel[0]) : -1;
+    const next = current === -1 ? (back ? order.length - 1 : 0) : back ? current - 1 : current + 1;
+    const id = order[next];
+    if (sel.length > 1 || id === undefined) {
+      this.select([]);
+      return null;
+    }
+    this.select([id]);
+    return id;
+  }
+
+  /**
+   * Draws a shape of the current tool centred on `center`, as if dragged with
+   * the pointer: the keyboard way to add shapes (Enter). Pen strokes cannot be
+   * drawn this way. Returns the new shape.
+   */
+  insertAt(center: Point): ShapeId | undefined {
+    const tool = this.#state.tool;
+    if (!this.#canEdit || tool === 'select' || tool === 'hand' || tool === 'pen') return;
+    const half =
+      tool === 'text' || tool === 'sticky'
+        ? { x: 0, y: 0 } // a click makes a default-size note or text
+        : tool === 'line' || tool === 'arrow'
+          ? { x: 80, y: 0 }
+          : { x: 80, y: 50 };
+    const canvas: Target = { kind: 'canvas' };
+    this.down({ x: center.x - half.x, y: center.y - half.y }, canvas);
+    this.up({ x: center.x + half.x, y: center.y + half.y });
+    // A drawn shape is selected and the tool goes back to select.
+    return this.#state.tool === 'select' ? this.#state.selection[0] : undefined;
+  }
+
   /** Abandons the gesture in progress; nothing is written. */
   cancel(): void {
     if (!this.#gesture) return;

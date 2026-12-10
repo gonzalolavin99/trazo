@@ -15,6 +15,10 @@ export type Command =
   | { readonly kind: 'edit' }
   | { readonly kind: 'duplicate' }
   | { readonly kind: 'arrange'; readonly command: Arrange }
+  /** Tab / Shift+Tab: next or previous shape, while the board has the focus. */
+  | { readonly kind: 'cycle'; readonly back: boolean }
+  /** `?`: the keyboard shortcut sheet. */
+  | { readonly kind: 'help' }
   | { readonly kind: 'redo' };
 
 export interface KeyLike {
@@ -62,6 +66,8 @@ export function commandFor(e: KeyLike): Command | null {
   if (mod && e.key === '-') return { kind: 'zoom', factor: 0.8 };
   if (mod && e.key === '0') return { kind: 'zoomReset' };
   if (mod || e.altKey) return null;
+  if (e.key === 'Tab') return { kind: 'cycle', back: e.shiftKey };
+  if (e.key === '?') return { kind: 'help' };
   if (e.key === 'Delete' || e.key === 'Backspace') return { kind: 'delete' };
   if (e.key === 'Escape') return { kind: 'escape' };
   if (e.key === 'Enter') return { kind: 'edit' };
@@ -78,6 +84,11 @@ export function commandFor(e: KeyLike): Command | null {
 }
 
 /** True when the key press is meant for a text field, not the board. */
+/** Buttons and links handle Enter and Space themselves. */
+export function isControl(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && ['BUTTON', 'A', 'SUMMARY'].includes(target.tagName);
+}
+
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
