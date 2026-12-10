@@ -1,7 +1,7 @@
 # trazo — Build Plan
 
 > Single source of truth for building `trazo`, a real-time collaborative whiteboard with its own CRDT engine. Every backlog task (§13) references a section of this file.
-> Status: **in progress** — done: TZ-01…17 (TZ-17 core), TZ-18…27, TZ-29, TZ-33…38 (release automation; first tag pending the owner's choice of version), TZ-30, TZ-31 locally. TZ-32: config and Vercel web deployed; the sync server waits for the Supabase + Render setup (docs/RUNBOOK.md). Revision history in §0.
+> Status: **backlog done** — TZ-01…31 and TZ-33…38 are done. TZ-32: config and the Vercel web app are deployed; the sync server waits for the Supabase + Render setup (docs/RUNBOOK.md). The first release tag is the owner's call (CONTRIBUTING § Releases). Revision history in §0.
 
 ---
 

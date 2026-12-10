@@ -31,6 +31,8 @@ export default defineConfig({
     { name: 'chromium', testDir: './e2e', use: { ...devices['Desktop Chrome'] } },
     // Benchmarks (TZ-27) run on their own: `pnpm bench:render`.
     { name: 'bench', testDir: './bench', use: { ...devices['Desktop Chrome'] } },
+    // The README demo (TZ-28): `pnpm demo`.
+    { name: 'demo', testDir: './demo', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: [
     {

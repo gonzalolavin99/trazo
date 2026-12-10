@@ -2,15 +2,18 @@
 
 Real-time **collaborative whiteboard** that keeps working **offline** and merges without conflicts — built on a **hand-written CRDT engine** (no Yjs, no Automerge).
 
-> **Status: in progress** — engine, simulator, protocol, sync server and a first web client work end to end (two browsers drawing on the same board). Next: deploy the walking skeleton, then the full editor.
+![Two people on one board: shapes, a sticky note typed live, an arrow that follows the note, and an edit made offline that syncs when the connection is back](docs/demo.gif)
 
-## Planned features
+> **Status:** feature-complete for v1 and tested end to end. The web app is deployed on Vercel; the sync server (Render + Supabase) is waiting for its first deploy ([RUNBOOK](docs/RUNBOOK.md)).
 
-- Shapes, arrows that stay attached to shapes, freehand pen, text, sticky notes, frames.
-- Real-time sync over WebSockets with live cursors and selections.
-- Offline-first: edits are stored locally (IndexedDB) and synced when the connection comes back.
+## Features
+
+- Rectangles, ellipses, lines, arrows that stay attached to shapes, freehand pen, text, sticky notes and frames; select, move, resize, rotate, z-order, copy/paste, PNG/SVG export.
+- Real-time sync over WebSockets with live cursors, selections and "is typing".
+- Offline-first: every edit is stored on the device (IndexedDB) and synced when the connection comes back; a service worker lets a board open with no network at all.
 - Per-user undo/redo that never undoes someone else's work.
-- Shareable edit and view-only links; export to PNG/SVG.
+- Edit and view-only links (tokens in the URL fragment), which the board's editors can change; boards can be deleted, and unused ones are removed after 180 days.
+- Usable with the keyboard alone, with a shortcut sheet (`?`) and screen-reader announcements.
 
 ## The engine
 
@@ -50,6 +53,7 @@ TypeScript monorepo (pnpm workspaces) · `packages/crdt` (zero deps) · `ws` + F
 packages/crdt       merge rules, Doc, materialize
 packages/protocol   wire messages and limits
 packages/sim        network simulator for convergence tests
+packages/bench      engine and sync benchmarks
 apps/server         WebSocket sync, persistence, snapshots
 apps/web            whiteboard UI
 ```
@@ -63,8 +67,9 @@ pnpm install
 cp apps/server/.env.example apps/server/.env
 pnpm db:migrate
 pnpm dev
-pnpm test              # includes convergence fuzzing
-pnpm test:e2e
+pnpm test              # unit, property and convergence tests
+pnpm test:e2e          # Playwright, two browsers per test
+pnpm bench
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -72,6 +77,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Deploy
 
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) (Vercel + Render + Supabase, ADR 0006).
+
+## Documentation
+
+- [docs/PLAN.md](docs/PLAN.md) — the build plan and backlog.
+- [docs/MERGE_RULES.md](docs/MERGE_RULES.md) — every merge rule of the engine (`MR-xx`), each with its tests.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — the sync protocol, validation and limits.
+- [docs/RUNBOOK.md](docs/RUNBOOK.md) — deploying, configuring and operating it.
+- [docs/adr/](docs/adr/) — architecture decisions.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — commands, conventions and releases.
+
+`pnpm demo` (in `apps/web`) records the GIF above.
 
 ## License
 

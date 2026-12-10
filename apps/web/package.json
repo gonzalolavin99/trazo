@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "e2e": "playwright test --project chromium",
-    "bench": "playwright test --project bench --reporter list"
+    "bench": "playwright test --project bench --reporter list",
+    "demo": "playwright test --project demo --reporter list && cd demo/frames && ffmpeg -y -loglevel error -framerate 6 -i a_%04d.png -framerate 6 -i b_%04d.png -filter_complex \"[0]scale=600:-1[a];[1]scale=600:-1[b];[a][b]hstack=inputs=2,pad=iw+12:ih:6:0:color=0xd9d9d6,split[x][y];[x]palettegen=max_colors=64[p];[y][p]paletteuse=dither=none\" ../../../../docs/demo.gif"
   },
   "dependencies": {
     "@trazo/crdt": "workspace:*",
