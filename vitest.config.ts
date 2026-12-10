@@ -22,6 +22,7 @@ export default defineConfig({
       },
       { test: { name: 'sim', include: ['packages/sim/src/**/*.test.ts'], testTimeout: 60_000 } },
       { test: { name: 'bench', include: ['packages/bench/src/**/*.test.ts'] } },
+      { test: { name: 'scripts', include: ['scripts/**/*.test.mjs'] } },
     ],
     passWithNoTests: true,
     coverage: {

@@ -24,7 +24,8 @@
     "build": "pnpm --filter @trazo/web build",
     "test:e2e": "pnpm --filter @trazo/web e2e",
     "bench": "pnpm --filter @trazo/bench bench",
-    "bench:render": "pnpm --filter @trazo/web bench"
+    "bench:render": "pnpm --filter @trazo/web bench",
+    "release:notes": "node scripts/release-notes.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

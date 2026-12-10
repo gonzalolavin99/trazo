@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-37 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-38 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,11 +23,11 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…27, TZ-29…31, TZ-33…37; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…27, TZ-29…31, TZ-33…38; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **Next**: TZ-38 (release automation), then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-28 (README demo GIF and a final docs pass). The first release tag waits for the owner to choose the version (CONTRIBUTING § Releases); PLAN suggested v0.1.0 at M1.5 and v0.5.0 at M5, and the project is now past M5.
 
 ## Local setup and checks
 

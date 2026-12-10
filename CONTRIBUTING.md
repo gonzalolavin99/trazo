@@ -44,3 +44,19 @@ pnpm bench:render      # Playwright: pan 2 048 shapes, ≥ 30 fps
 pnpm db:migrate
 pnpm dev
 ```
+
+## Releases
+
+Versions follow [SemVer](https://semver.org) and commit messages follow
+[Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `perf:`…, `!` for
+breaking changes), which is what the release notes are made from.
+
+```bash
+pnpm release:notes            # preview the notes of everything since the last tag
+git tag -a v0.5.0 -m v0.5.0   # on main, once CI is green
+git push origin v0.5.0
+```
+
+Pushing the tag runs `.github/workflows/release.yml`: it checks the tagged commit again and
+publishes a GitHub Release with the notes (versions before 1.0.0 and `-rc` ones are marked as
+pre-releases). Deploys do not depend on tags: Vercel and Render deploy `main`.
