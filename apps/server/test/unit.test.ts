@@ -19,6 +19,7 @@ describe('env', () => {
       RATE_LIMIT_ENABLED: false,
       WS_MAX_CONNECTIONS_PER_IP: 32,
       BOARD_CREATES_PER_HOUR: 30,
+      BOARD_RETENTION_DAYS: 180,
     });
     expect(() => loadEnv({ DATABASE_URL: 'postgres://h/db', NODE_ENV: 'production' })).toThrow(
       /ALLOWED_ORIGINS/,

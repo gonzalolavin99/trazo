@@ -64,6 +64,12 @@ export class Metrics {
     labelNames: ['code'] as const,
     registers: [this.registry],
   });
+  readonly boardsDeleted = new Counter({
+    name: 'trazo_boards_deleted_total',
+    help: 'Boards deleted, by their owner or for inactivity',
+    labelNames: ['reason'] as const,
+    registers: [this.registry],
+  });
   readonly clientErrors = new Counter({
     name: 'trazo_client_errors_total',
     help: 'Errors reported by web clients',

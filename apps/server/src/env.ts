@@ -61,6 +61,8 @@ const envSchema = z
     WS_MAX_CONNECTIONS_PER_IP: z.coerce.number().int().positive().default(32),
     /** Boards one client IP may create per hour. */
     BOARD_CREATES_PER_HOUR: z.coerce.number().positive().default(30),
+    /** Boards nobody opened for this many days are deleted (PLAN §10); 0 keeps them. */
+    BOARD_RETENTION_DAYS: z.coerce.number().int().min(0).default(180),
     /**
      * Bearer token for `GET /metrics`. Unset: open in development, off in
      * production. Letters, digits, `-` and `_`, at least 24 characters.

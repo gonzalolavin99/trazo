@@ -4,11 +4,11 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import cors from '@fastify/cors';
-import type { FastifyInstance, FastifyServerOptions } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, FastifyServerOptions } from 'fastify';
 import Fastify from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { authorize, createBoard } from '../boards';
+import { authorize, createBoard, deleteBoard, rotateTokens } from '../boards';
 import type { Db } from '../db';
 import type { Env } from '../env';
 import type { Rate } from '../limits';
@@ -33,6 +33,10 @@ export interface AppDeps {
   readonly metricsAccess?: 'open' | 'off' | { readonly token: string };
   /** Client error reports accepted per IP (PLAN §15.3); `false` turns the limit off. */
   readonly clientErrors?: Rate | false;
+  /** Days without use after which a board is deleted (told to clients); null: never. */
+  readonly retentionDays?: number | null;
+  /** Called after a board's links changed or it was deleted (to disconnect its sockets). */
+  readonly onBoardRevoked?: (boardId: string, reason: 'rotated' | 'deleted') => Promise<void>;
 }
 
 /** 20 reports per minute per IP. */
@@ -61,7 +65,13 @@ const createBoardBody = z
 const boardIdParam = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) });
 
 type ApiError =
-  'BAD_REQUEST' | 'BAD_TOKEN' | 'BOARD_NOT_FOUND' | 'NOT_FOUND' | 'RATE_LIMIT' | 'INTERNAL';
+  | 'READ_ONLY'
+  | 'BAD_REQUEST'
+  | 'BAD_TOKEN'
+  | 'BOARD_NOT_FOUND'
+  | 'NOT_FOUND'
+  | 'RATE_LIMIT'
+  | 'INTERNAL';
 const errorBody = (code: ApiError, message: string) => ({ error: { code, message } });
 
 /** Builds share links; tokens live in the URL fragment, never sent to servers (ADR 0005). */
@@ -93,6 +103,8 @@ export async function buildApp({
   metrics,
   metricsAccess = 'open',
   clientErrors = DEFAULT_CLIENT_ERRORS,
+  retentionDays = null,
+  onBoardRevoked,
 }: AppDeps): Promise<FastifyInstance> {
   const errorReports = clientErrors ? new KeyedLimiter(clientErrors) : undefined;
   const creations = boardCreation ? new KeyedLimiter(boardCreation) : undefined;
@@ -113,7 +125,7 @@ export async function buildApp({
     origin: (origin, cb) => {
       cb(null, origin === undefined || env.ALLOWED_ORIGINS.includes(origin));
     },
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type'],
     maxAge: 600,
   });
@@ -215,24 +227,70 @@ export async function buildApp({
     });
   });
 
-  app.get('/api/boards/:id', async (req, reply) => {
+  /** Resolves `:id` and the bearer token, or sends the error and returns undefined. */
+  async function access(req: FastifyRequest, reply: FastifyReply, need: 'view' | 'edit') {
     const params = boardIdParam.safeParse(req.params);
-    if (!params.success)
-      return reply.code(404).send(errorBody('BOARD_NOT_FOUND', 'Board not found'));
+    if (!params.success) {
+      await reply.code(404).send(errorBody('BOARD_NOT_FOUND', 'Board not found'));
+      return undefined;
+    }
     const token = bearer(req.headers.authorization);
-    if (token === undefined)
-      return reply.code(401).send(errorBody('BAD_TOKEN', 'Missing bearer token'));
+    if (token === undefined) {
+      await reply.code(401).send(errorBody('BAD_TOKEN', 'Missing bearer token'));
+      return undefined;
+    }
     const auth = await authorize(db, params.data.id, token);
-    if (auth.status === 'not_found')
-      return reply.code(404).send(errorBody('BOARD_NOT_FOUND', 'Board not found'));
-    if (auth.status === 'bad_token')
-      return reply.code(401).send(errorBody('BAD_TOKEN', 'Invalid token'));
+    if (auth.status === 'not_found') {
+      await reply.code(404).send(errorBody('BOARD_NOT_FOUND', 'Board not found'));
+      return undefined;
+    }
+    if (auth.status === 'bad_token') {
+      await reply.code(401).send(errorBody('BAD_TOKEN', 'Invalid token'));
+      return undefined;
+    }
+    if (need === 'edit' && auth.role !== 'edit') {
+      await reply.code(403).send(errorBody('READ_ONLY', 'This needs the edit link'));
+      return undefined;
+    }
+    return { id: params.data.id, ...auth };
+  }
+
+  app.get('/api/boards/:id', async (req, reply) => {
+    const board = await access(req, reply, 'view');
+    if (!board) return reply;
     return {
-      id: params.data.id,
-      title: auth.title,
-      role: auth.role,
-      createdAt: auth.createdAt.toISOString(),
+      id: board.id,
+      title: board.title,
+      role: board.role,
+      createdAt: board.createdAt.toISOString(),
+      retentionDays,
     };
+  });
+
+  // Rotating the links (PLAN §7.4): the old edit and view links stop working.
+  app.post('/api/boards/:id/rotate', async (req, reply) => {
+    const board = await access(req, reply, 'edit');
+    if (!board) return reply;
+    const tokens = await rotateTokens(db, board.id);
+    if (!tokens) return reply.code(404).send(errorBody('BOARD_NOT_FOUND', 'Board not found'));
+    await onBoardRevoked?.(board.id, 'rotated');
+    req.log.info({ board: board.id }, 'board links rotated');
+    return {
+      id: board.id,
+      editToken: tokens.editToken,
+      viewToken: tokens.viewToken,
+      ...shareLinks(env.PUBLIC_WEB_URL, board.id, tokens.editToken, tokens.viewToken),
+    };
+  });
+
+  app.delete('/api/boards/:id', async (req, reply) => {
+    const board = await access(req, reply, 'edit');
+    if (!board) return reply;
+    await deleteBoard(db, board.id);
+    await onBoardRevoked?.(board.id, 'deleted');
+    metrics?.boardsDeleted.inc({ reason: 'owner' });
+    req.log.info({ board: board.id }, 'board deleted');
+    return reply.code(204).send();
   });
 
   return app;

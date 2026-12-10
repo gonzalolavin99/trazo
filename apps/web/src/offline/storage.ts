@@ -102,6 +102,20 @@ export class OfflineStorage {
     ]);
   }
 
+  /** Deletes everything stored for a board, for every replica (the board was deleted). */
+  async forgetBoard(board: string): Promise<void> {
+    const tx = this.#db.transaction(['snapshots', 'outbox', 'pools'], 'readwrite');
+    const prefix = IDBKeyRange.bound(`${board}/`, `${board}/\uffff`);
+    await Promise.all([
+      tx.objectStore('snapshots').delete(prefix),
+      tx
+        .objectStore('outbox')
+        .delete(IDBKeyRange.bound([`${board}/`, 0], [`${board}/\uffff`, Infinity])),
+      tx.objectStore('pools').delete(board),
+      tx.done,
+    ]);
+  }
+
   async pool(board: string): Promise<readonly string[]> {
     return (await this.#db.get('pools', board)) ?? [];
   }

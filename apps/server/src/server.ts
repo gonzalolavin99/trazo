@@ -18,7 +18,17 @@ export async function createServer(
   > = {},
 ): Promise<TrazoServer> {
   const metrics = deps.metrics ?? new Metrics();
-  const app = await buildApp({ ...deps, metrics });
+  // The sync server is made after the app; the callback only runs on requests.
+  const ref: { sync?: SyncServer } = {};
+  const retention = syncOptions.retention;
+  const app = await buildApp({
+    ...deps,
+    metrics,
+    retentionDays: retention ? Math.round(retention.inactiveMs / 86_400_000) : null,
+    onBoardRevoked: async (boardId, reason) => {
+      await ref.sync?.revoke(boardId, reason === 'deleted' ? 'BOARD_NOT_FOUND' : 'BAD_TOKEN');
+    },
+  });
   const sync = new SyncServer({
     ...syncOptions,
     metrics,
@@ -27,6 +37,7 @@ export async function createServer(
     trustProxy: deps.trustProxy ?? false,
     log: app.log,
   });
+  ref.sync = sync;
   sync.attach(app.server);
   // Close WebSockets first, or the HTTP server would wait for them forever.
   app.addHook('preClose', async () => {

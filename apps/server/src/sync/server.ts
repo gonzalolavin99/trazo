@@ -23,7 +23,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { RawData } from 'ws';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Role } from '../boards';
-import { authorize } from '../boards';
+import { authorize, deleteInactiveBoards, touchBoard } from '../boards';
 import type { Db } from '../db';
 import type { ConnectionRates } from '../limits';
 import { ConnectionCounter, DEFAULT_CONNECTION_RATES, TokenBucket, clientIp } from '../limits';
@@ -57,6 +57,14 @@ export interface SyncOptions {
   readonly trustProxy?: boolean;
   /** Where to count connections, ops, latencies and errors (PLAN §15.3). */
   readonly metrics?: Metrics;
+  /** Deletion of boards nobody opened for a while (PLAN §10); `false` turns it off. */
+  readonly retention?: RetentionOptions | false;
+}
+
+export interface RetentionOptions {
+  readonly inactiveMs: number;
+  /** How often to look for inactive boards. */
+  readonly intervalMs: number;
 }
 
 export interface GcOptions {
@@ -117,12 +125,14 @@ export class SyncServer {
   readonly #idleTimers = new Map<string, NodeJS.Timeout>();
   readonly #heartbeat: NodeJS.Timeout;
   readonly #gcTimer: NodeJS.Timeout | undefined;
+  readonly #retentionTimer: NodeJS.Timeout | undefined;
   readonly #connections = new Map<WebSocket, Connection>();
   readonly #perIp: ConnectionCounter;
-  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc' | 'rates'>> & {
+  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc' | 'rates' | 'retention'>> & {
     allowedOrigins: ReadonlySet<string>;
     gc: GcOptions | false;
     rates: ConnectionRates | false;
+    retention: RetentionOptions | false;
   };
 
   constructor(options: SyncOptions) {
@@ -138,6 +148,7 @@ export class SyncServer {
       ...options,
       gc: options.gc ?? DEFAULT_GC,
       rates: options.rates ?? DEFAULT_CONNECTION_RATES,
+      retention: options.retention ?? false,
       allowedOrigins: new Set(options.allowedOrigins),
     };
     this.#perIp = new ConnectionCounter(this.#opts.maxConnectionsPerIp);
@@ -154,6 +165,45 @@ export class SyncServer {
       }, gc.intervalMs);
       this.#gcTimer.unref();
     }
+    const retention = this.#opts.retention;
+    if (retention) {
+      this.#retentionTimer = setInterval(() => {
+        void this.deleteInactive().catch((error: unknown) => {
+          this.#opts.log.error({ err: error }, 'retention failed');
+        });
+      }, retention.intervalMs);
+      this.#retentionTimer.unref();
+    }
+  }
+
+  /** Deletes boards inactive for longer than the retention period, except open ones. */
+  async deleteInactive(): Promise<readonly string[]> {
+    const retention = this.#opts.retention;
+    if (!retention) return [];
+    const before = new Date(this.#opts.now() - retention.inactiveMs);
+    const deleted = await deleteInactiveBoards(this.#opts.db, before, [...this.#rooms.keys()]);
+    if (deleted.length > 0) {
+      this.#opts.metrics.boardsDeleted.inc({ reason: 'inactive' }, deleted.length);
+      this.#opts.log.info({ boards: deleted.length }, 'deleted inactive boards');
+    }
+    return deleted;
+  }
+
+  /**
+   * Disconnects everyone on a board whose links were changed (`BAD_TOKEN`) or
+   * that was deleted (`BOARD_NOT_FOUND`, and the board leaves memory).
+   */
+  async revoke(boardId: string, code: 'BAD_TOKEN' | 'BOARD_NOT_FOUND'): Promise<void> {
+    const loading = this.#rooms.get(boardId);
+    if (!loading) return;
+    const room = await loading.catch(() => undefined);
+    if (!room) return;
+    const message =
+      code === 'BAD_TOKEN' ? 'The links of this board were changed' : 'This board was deleted';
+    await room.run(() => {
+      for (const member of [...room.members]) this.#fail(member, code, message);
+      if (code === 'BOARD_NOT_FOUND') this.#rooms.delete(boardId);
+    });
   }
 
   /**
@@ -228,6 +278,7 @@ export class SyncServer {
   async close(): Promise<void> {
     clearInterval(this.#heartbeat);
     clearInterval(this.#gcTimer);
+    clearInterval(this.#retentionTimer);
     for (const timer of this.#idleTimers.values()) clearTimeout(timer);
     for (const ws of this.#wss.clients) ws.close(1001, 'server shutting down');
     await new Promise<void>((resolve) => {
@@ -360,6 +411,7 @@ export class SyncServer {
       room.doc.purgedCount > 0 &&
       (!known || lastGc === null || known.lastSeenAt.getTime() < lastGc);
     await recordAck(this.#opts.db, room.boardId, hello.replicaId, hello.vv);
+    await touchBoard(this.#opts.db, room.boardId);
     Object.assign(conn, {
       replicaId: hello.replicaId,
       name: hello.name,

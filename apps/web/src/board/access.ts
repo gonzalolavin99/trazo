@@ -35,7 +35,8 @@ export function resolveAccess(
     if (!(stored?.role === 'edit' && fromUrl.role === 'view'))
       storage.setItem(key(boardId), JSON.stringify(fromUrl));
     history.replaceState(null, '', location.pathname + location.search);
-    return stored?.role === 'edit' ? stored : fromUrl;
+    // A new edit link (after the links were changed) replaces the stored one.
+    return stored?.role === 'edit' && fromUrl.role === 'view' ? stored : fromUrl;
   }
   return loadAccess(boardId, storage);
 }
@@ -72,4 +73,20 @@ export function loadLinks(
   } catch {
     return undefined;
   }
+}
+
+/** Keeps a token on this device (after the links were changed here). */
+export function storeAccess(boardId: string, access: Access, storage: Storage): void {
+  storage.setItem(key(boardId), JSON.stringify(access));
+}
+
+/** Forgets a board's token and links (after it was deleted). */
+export function forgetAccess(boardId: string, storage: Storage): void {
+  storage.removeItem(key(boardId));
+  storage.removeItem(`trazo:links:${boardId}`);
+}
+
+/** The link that gives `access` to a board, built from a token held on this device. */
+export function linkFor(origin: string, boardId: string, access: Access): string {
+  return `${origin}/b/${boardId}#${access.role}=${access.token}`;
 }

@@ -14,7 +14,11 @@ import type { SyncStatus } from '../sync/client';
 import type { PresenceFields, PresenceStore } from '../sync/presence';
 import type { Recovery } from '../sync/useSync';
 import { useSync } from '../sync/useSync';
-import { resolveAccess } from './access';
+import type { Access } from './access';
+import { forgetAccess, loadLinks, rememberLinks, resolveAccess, storeAccess } from './access';
+import type { BoardInfo } from '../api/boards';
+import { deleteBoard, getBoard, rotateLinks } from '../api/boards';
+import { SharePanel } from './SharePanel';
 import type { Camera } from './camera';
 import { DEFAULT_CAMERA, applyWheel, panBy, zoomAt, zoomToFit } from './camera';
 import { Canvas } from './Canvas';
@@ -75,11 +79,14 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
   }
   return (
     <BoardView
+      boardId={boardId}
+      access={access}
       store={store}
       status={status}
       role={access.role}
       presence={live.presence}
       updatePresence={live.updatePresence}
+      forget={live.forget}
     />
   );
 }
@@ -113,6 +120,9 @@ function RecoveryDialog({ recovery }: { readonly recovery: Recovery }) {
 }
 
 interface BoardViewProps {
+  readonly boardId: string;
+  readonly access: Access;
+  readonly forget: () => Promise<void>;
   readonly store: BoardStore;
   readonly status: SyncStatus;
   readonly role: 'edit' | 'view';
@@ -120,7 +130,16 @@ interface BoardViewProps {
   readonly updatePresence: (fields: PresenceFields) => void;
 }
 
-function BoardView({ store, status, role, presence, updatePresence }: BoardViewProps) {
+function BoardView({
+  boardId,
+  access,
+  forget,
+  store,
+  status,
+  role,
+  presence,
+  updatePresence,
+}: BoardViewProps) {
   const interaction = useMemo(() => new Interaction(store, { tool: 'rect' }), [store]);
   useEffect(() => {
     interaction.attach();
@@ -149,6 +168,21 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [boardInfo, setBoardInfo] = useState<BoardInfo | undefined>(undefined);
+  useEffect(() => {
+    if (!shareOpen) return;
+    let cancelled = false;
+    getBoard(boardId, access.token).then(
+      (info) => {
+        if (!cancelled) setBoardInfo(info);
+      },
+      () => undefined, // offline: the panel works without it
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shareOpen, boardId, access.token]);
 
   // Live region for screen readers (PLAN §8.6): selection changes, joins and leaves.
   const selectionSaid = useMemo(
@@ -507,6 +541,13 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
           {Math.round(camera.zoom * 100)}%
         </button>
         <button
+          onClick={() => {
+            setShareOpen(true);
+          }}
+        >
+          {t.share.open}
+        </button>
+        <button
           aria-label={t.shortcuts.open}
           title={`${t.shortcuts.open} (?)`}
           onClick={() => {
@@ -517,6 +558,33 @@ function BoardView({ store, status, role, presence, updatePresence }: BoardViewP
         </button>
         <StatusBadge status={status} />
       </header>
+      {shareOpen && (
+        <SharePanel
+          boardId={boardId}
+          access={access}
+          viewUrl={loadLinks(boardId, localStorage)?.viewUrl}
+          actions={{
+            info: boardInfo,
+            rotate: () => rotateLinks(boardId, access.token),
+            remove: async () => {
+              await deleteBoard(boardId, access.token);
+              await forget();
+              forgetAccess(boardId, localStorage);
+            },
+          }}
+          onRotated={(links) => {
+            storeAccess(boardId, { role: 'edit', token: links.editToken }, localStorage);
+            rememberLinks(boardId, links, localStorage);
+            location.reload(); // reconnect with the new link
+          }}
+          onRemoved={() => {
+            location.assign('/');
+          }}
+          onClose={() => {
+            setShareOpen(false);
+          }}
+        />
+      )}
       {helpOpen && (
         <ShortcutSheet
           onClose={() => {

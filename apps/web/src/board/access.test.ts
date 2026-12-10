@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadLinks, parseFragment, rememberLinks, resolveAccess } from './access';
+import {
+  forgetAccess,
+  linkFor,
+  loadLinks,
+  parseFragment,
+  rememberLinks,
+  resolveAccess,
+  storeAccess,
+} from './access';
 
 describe('access tokens', () => {
   beforeEach(() => {
@@ -26,6 +34,32 @@ describe('access tokens', () => {
       token: 'tok',
     });
     expect(resolveAccess('other_board', location, localStorage)).toBeUndefined();
+  });
+
+  it('takes a new edit link over the stored one (after the links were changed)', () => {
+    history.replaceState(null, '', '/b/board_123#edit=OLD');
+    resolveAccess('board_123', location, localStorage);
+    history.replaceState(null, '', '/b/board_123#edit=NEW');
+    expect(resolveAccess('board_123', location, localStorage)).toEqual({
+      role: 'edit',
+      token: 'NEW',
+    });
+    expect(resolveAccess('board_123', location, localStorage)?.token).toBe('NEW');
+  });
+
+  it('stores, forgets and builds links from a token', () => {
+    storeAccess('board_123', { role: 'edit', token: 'T' }, localStorage);
+    rememberLinks('board_123', { editUrl: 'e', viewUrl: 'v' }, localStorage);
+    expect(resolveAccess('board_123', location, localStorage)).toEqual({
+      role: 'edit',
+      token: 'T',
+    });
+    expect(linkFor('https://app.test', 'board_123', { role: 'view', token: 'V' })).toBe(
+      'https://app.test/b/board_123#view=V',
+    );
+    forgetAccess('board_123', localStorage);
+    expect(resolveAccess('board_123', location, localStorage)).toBeUndefined();
+    expect(loadLinks('board_123', localStorage)).toBeUndefined();
   });
 
   it('never downgrades a stored edit token to view', () => {

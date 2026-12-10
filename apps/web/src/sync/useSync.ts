@@ -70,6 +70,8 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
   const [live, setLive] = useState<{
     readonly presence: PresenceStore;
     readonly updatePresence: (fields: PresenceFields) => void;
+    /** Stops syncing and deletes this board's offline copy (after deleting the board). */
+    readonly forget: () => Promise<void>;
   } | null>(null);
 
   useEffect(() => {
@@ -164,6 +166,11 @@ export function useSync({ url, boardId, token, identity, newReplicaId, random }:
         presence,
         updatePresence: (fields) => {
           sender.update(fields);
+        },
+        forget: async () => {
+          client.stop();
+          await persistence?.discard();
+          await storage?.forgetBoard(boardId);
         },
       });
       teardown = () => {

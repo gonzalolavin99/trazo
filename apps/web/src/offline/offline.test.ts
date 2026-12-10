@@ -73,6 +73,29 @@ describe('OfflineStorage', () => {
     expect(await storage.pool('b')).toEqual(['x', 'y']);
     expect(await storage.pool('other')).toEqual([]);
   });
+
+  it('forgets everything of one board, for every replica, and nothing else', async () => {
+    const doc = restoreDoc({ snapshot: undefined, outbox: [] }, 'me', random());
+    const ops: Op[] = [];
+    doc.onChange((e) => ops.push(...e.ops));
+    doc.create('rect', {});
+    for (const [board, replica] of [
+      ['b1', 'me'],
+      ['b1', 'tab2'],
+      ['b10', 'me'], // same prefix, another board
+    ] as const) {
+      await storage.append(board, replica, ops);
+      await storage.saveSnapshot(board, replica, doc.snapshot(), 0, 1);
+      await storage.addToPool(board, replica);
+    }
+    await storage.forgetBoard('b1');
+    const empty = { snapshot: undefined, outbox: [] };
+    expect(await storage.load('b1', 'me')).toEqual(empty);
+    expect(await storage.load('b1', 'tab2')).toEqual(empty);
+    expect(await storage.pool('b1')).toEqual([]);
+    expect((await storage.load('b10', 'me')).outbox).toHaveLength(1);
+    expect(await storage.pool('b10')).toEqual(['me']);
+  });
 });
 
 describe('restoreDoc', () => {

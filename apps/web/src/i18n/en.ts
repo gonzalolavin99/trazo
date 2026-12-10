@@ -31,7 +31,31 @@ export const t = {
     reload: 'Reload the board',
   },
   missingToken: 'This link is missing its access key. Open the full link you were given.',
-  share: { edit: 'Copy edit link', view: 'Copy view link', copied: 'Copied' },
+  share: {
+    open: 'Share',
+    title: 'Share this board',
+    editLabel: 'Edit link — anyone with it can change the board',
+    viewLabel: 'View link — anyone with it can look, not change',
+    copy: 'Copy',
+    copied: 'Copied',
+    viewUnknown:
+      'The view link is shown on the device that created the board or last changed its links. Change the links to get a new one.',
+    retention: (days: number) =>
+      `Boards nobody opens for ${days} days are deleted, with everything on them.`,
+    manage: 'Manage',
+    rotate: 'Change links…',
+    rotateConfirm:
+      'The current edit and view links will stop working for everyone, including people on the board now. Continue?',
+    rotateDo: 'Change links',
+    rotateFailed: 'Could not change the links. Try again when you are online.',
+    remove: 'Delete board…',
+    removeConfirm:
+      'The board and everything on it will be deleted for everyone. This cannot be undone. Continue?',
+    removeDo: 'Delete board',
+    removeFailed: 'Could not delete the board. Try again when you are online.',
+    cancel: 'Cancel',
+    close: 'Close',
+  },
   toolbar: 'Tools',
   tools: {
     select: 'Select',

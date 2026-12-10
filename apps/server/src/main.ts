@@ -27,6 +27,10 @@ const { app } = await createServer(
   {
     rates: env.RATE_LIMIT_ENABLED ? DEFAULT_CONNECTION_RATES : false,
     maxConnectionsPerIp: env.WS_MAX_CONNECTIONS_PER_IP,
+    retention: env.BOARD_RETENTION_DAYS > 0 && {
+      inactiveMs: env.BOARD_RETENTION_DAYS * DAY_MS,
+      intervalMs: 6 * 60 * 60 * 1000,
+    },
     gc: env.GC_ENABLED && {
       intervalMs: env.GC_INTERVAL_MINUTES * 60_000,
       replicaTtlMs: env.GC_REPLICA_TTL_DAYS * DAY_MS,
