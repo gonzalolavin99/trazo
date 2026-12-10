@@ -58,6 +58,13 @@ client                                   server
 2. JSON + schema (`clientMessageSchema`) → else `INVALID_MESSAGE` / `INVALID_OP`. Op schemas are strict (no extra fields), ids and Lamport values are positive safe integers, known props have typed values (coordinates finite, colours `#rrggbb[aa]`/`transparent`/token, `opacity` 0–1, `z` a valid fractional index…), unknown props are bounded JSON (depth ≤ 8, ≤ 10 000 nodes, strings ≤ 10 000 chars).
 3. Semantic checks (server, TZ-13/TZ-25): `op.id.r` equals the connection's replica id; `lamport ≤ serverLamport + 1 000 000`; a counter already stored is accepted only if the payload is identical (retransmit), otherwise `INVALID_OP`; shape count ≤ 20 000 (`LIMIT_EXCEEDED`); rate limits (`RATE_LIMIT`).
 
+### Limits (TZ-25)
+
+- Per connection, token buckets on messages (60/s, burst 300), received bytes (1 MB/s, burst 4 MB) and ops (2 000/s, burst 20 000). A connection over its rate is first **throttled**: its messages are handled late, in order. If it would have to wait more than 2 s it gets `RATE_LIMIT` (retryable) and is closed with 4029.
+- Per client IP: at most 32 concurrent WebSocket connections (`WS_MAX_CONNECTIONS_PER_IP`; the upgrade gets HTTP 429), and 30 board creations per hour, 10 at once (`BOARD_CREATES_PER_HOUR`; `POST /api/boards` answers 429 `RATE_LIMIT` with `Retry-After`).
+- The upgrade is refused (403) when the `Origin` header is present and not in `ALLOWED_ORIGINS`. Non-browser clients send no `Origin`; they still need a board token.
+- View-only connections: `ops` → `READ_ONLY` (closed); their presence is relayed without `typing` and `draft`.
+
 `welcome.snapshot` is sent instead of missing ops when the client's ops were compacted away, or when it may have missed a `purge` broadcast (MR-14). Ops on purged shapes are accepted and stored as no-ops.
 
 `null` as the value of a known prop (other than `z`) unsets it (undo of a first write, MR-13).
@@ -71,7 +78,7 @@ Text ops (MR-10): `textInsert.after` is `HEAD` or a char id `<counter>@<replica>
 | `BAD_TOKEN`         | no        | Token does not match the board.                                                                                  |
 | `BOARD_NOT_FOUND`   | no        | Unknown or deleted board.                                                                                        |
 | `TOO_FAR_BEHIND`    | no        | This replica was dead (MR-14) and GC ran since: offer its unsent ops as a download, drop the local copy, reload. |
-| `RATE_LIMIT`        | yes       | Slow down; reconnect with backoff.                                                                               |
+| `RATE_LIMIT`        | yes       | Over the connection's rate (close code 4029): reconnect with backoff.                                            |
 | `INVALID_MESSAGE`   | no        | Malformed frame.                                                                                                 |
 | `INVALID_OP`        | no        | An op failed validation.                                                                                         |
 | `MESSAGE_TOO_LARGE` | no        | Frame over 1 MB.                                                                                                 |

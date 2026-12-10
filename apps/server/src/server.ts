@@ -12,13 +12,14 @@ export interface TrazoServer {
 
 export async function createServer(
   deps: AppDeps,
-  syncOptions: Partial<Omit<SyncOptions, 'db' | 'log' | 'allowedOrigins'>> = {},
+  syncOptions: Partial<Omit<SyncOptions, 'db' | 'log' | 'allowedOrigins' | 'trustProxy'>> = {},
 ): Promise<TrazoServer> {
   const app = await buildApp(deps);
   const sync = new SyncServer({
     ...syncOptions,
     db: deps.db,
     allowedOrigins: deps.env.ALLOWED_ORIGINS,
+    trustProxy: deps.trustProxy ?? false,
     log: app.log,
   });
   sync.attach(app.server);

@@ -1,6 +1,7 @@
 /** Server entry point. */
 import { createDb, migrateToLatest } from './db';
 import { loadEnv } from './env';
+import { DEFAULT_CONNECTION_RATES } from './limits';
 import { createServer } from './server';
 
 const env = loadEnv();
@@ -12,8 +13,15 @@ const { app } = await createServer(
     env,
     logger: { level: env.LOG_LEVEL },
     trustProxy: env.TRUST_PROXY,
+    hsts: env.NODE_ENV === 'production',
+    boardCreation: env.RATE_LIMIT_ENABLED && {
+      perSecond: env.BOARD_CREATES_PER_HOUR / 3600,
+      burst: Math.max(1, Math.min(10, env.BOARD_CREATES_PER_HOUR)),
+    },
   },
   {
+    rates: env.RATE_LIMIT_ENABLED ? DEFAULT_CONNECTION_RATES : false,
+    maxConnectionsPerIp: env.WS_MAX_CONNECTIONS_PER_IP,
     gc: env.GC_ENABLED && {
       intervalMs: env.GC_INTERVAL_MINUTES * 60_000,
       replicaTtlMs: env.GC_REPLICA_TTL_DAYS * DAY_MS,

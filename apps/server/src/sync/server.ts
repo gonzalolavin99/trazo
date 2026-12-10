@@ -24,6 +24,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Role } from '../boards';
 import { authorize } from '../boards';
 import type { Db } from '../db';
+import type { ConnectionRates } from '../limits';
+import { ConnectionCounter, DEFAULT_CONNECTION_RATES, TokenBucket, clientIp } from '../limits';
 import type { Rejection } from './room';
 import { Room, SERVER_REPLICA_ID } from './room';
 import { loadReplica, recordAck } from './store';
@@ -45,6 +47,12 @@ export interface SyncOptions {
   readonly now?: () => number;
   /** Tombstone GC and compaction (PLAN §7.3, MR-14); `false` turns it off. */
   readonly gc?: GcOptions | false;
+  /** Per-connection rate limits (PLAN §10); `false` turns them off. */
+  readonly rates?: ConnectionRates | false;
+  /** Concurrent WebSocket connections allowed from one client IP. */
+  readonly maxConnectionsPerIp?: number;
+  /** Behind a reverse proxy: the client IP is the first `X-Forwarded-For` entry. */
+  readonly trustProxy?: boolean;
 }
 
 export interface GcOptions {
@@ -69,6 +77,7 @@ const CLOSE_CODE: Partial<Record<ErrorCode, number>> = {
   BAD_TOKEN: 4001,
   BOARD_NOT_FOUND: 4004,
   UPGRADE_REQUIRED: 4026,
+  RATE_LIMIT: 4029,
   INTERNAL: 1011,
 };
 
@@ -80,7 +89,23 @@ interface Connection {
   role: Role;
   room: Room<Connection> | undefined;
   alive: boolean;
+  readonly limits: ConnectionLimits | undefined;
 }
+
+interface ConnectionLimits {
+  readonly messages: TokenBucket;
+  readonly bytes: TokenBucket;
+  readonly ops: TokenBucket;
+  /** Messages are not handled before this time (the connection is being throttled). */
+  notBefore: number;
+  /** Set once the connection went over its limits; later frames are ignored. */
+  refused: boolean;
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 export class SyncServer {
   readonly #wss: WebSocketServer;
@@ -89,9 +114,11 @@ export class SyncServer {
   readonly #heartbeat: NodeJS.Timeout;
   readonly #gcTimer: NodeJS.Timeout | undefined;
   readonly #connections = new Map<WebSocket, Connection>();
-  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc'>> & {
+  readonly #perIp: ConnectionCounter;
+  readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc' | 'rates'>> & {
     allowedOrigins: ReadonlySet<string>;
     gc: GcOptions | false;
+    rates: ConnectionRates | false;
   };
 
   constructor(options: SyncOptions) {
@@ -101,10 +128,14 @@ export class SyncServer {
       roomIdleMs: 60_000,
       snapshotEvery: 1000,
       now: Date.now,
+      maxConnectionsPerIp: 32,
+      trustProxy: false,
       ...options,
       gc: options.gc ?? DEFAULT_GC,
+      rates: options.rates ?? DEFAULT_CONNECTION_RATES,
       allowedOrigins: new Set(options.allowedOrigins),
     };
+    this.#perIp = new ConnectionCounter(this.#opts.maxConnectionsPerIp);
     this.#wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.maxMessageBytes });
     this.#heartbeat = setInterval(() => {
       this.#beat();
@@ -167,7 +198,20 @@ export class SyncServer {
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
         return;
       }
+      const ip = clientIp(req, this.#opts.trustProxy);
+      if (this.#perIp.count(ip) >= this.#perIp.max) {
+        this.#opts.log.warn({ ip }, 'too many websocket connections from one address');
+        socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\n\r\n');
+        return;
+      }
       this.#wss.handleUpgrade(req, socket, head, (ws) => {
+        if (!this.#perIp.acquire(ip)) {
+          ws.close(1008, 'RATE_LIMIT');
+          return;
+        }
+        ws.once('close', () => {
+          this.#perIp.release(ip);
+        });
         this.#accept(ws);
       });
     });
@@ -198,6 +242,7 @@ export class SyncServer {
       role: 'view',
       room: undefined,
       alive: true,
+      limits: this.#newLimits(),
     };
     this.#connections.set(socket, conn);
     const helloTimer = setTimeout(() => {
@@ -210,7 +255,9 @@ export class SyncServer {
       conn.alive = true;
     });
     socket.on('message', (data: RawData, isBinary: boolean) => {
+      if (!this.#admit(conn, rawLength(data))) return;
       chain = chain.then(async () => {
+        await this.#throttle(conn);
         if (socket.readyState !== WebSocket.OPEN) return;
         if (isBinary) {
           this.#fail(conn, 'INVALID_MESSAGE', 'Binary frames are not supported');
@@ -233,6 +280,10 @@ export class SyncServer {
           await this.#hello(conn, decoded.message);
           return;
         }
+        if (decoded.message.type === 'ops' && !this.#admitOps(conn, decoded.message.ops.length))
+          return;
+        await this.#throttle(conn);
+        if (!isOpen(socket)) return; // closed while throttled
         await this.#handle(conn, conn.room, decoded.message);
       });
       chain = chain.catch((error: unknown) => {
@@ -364,6 +415,11 @@ export class SyncServer {
         return;
       case 'presence': {
         const { type: _type, ...fields } = message;
+        // A viewer cannot edit, so it is never typing into a shape or drawing one.
+        if (conn.role !== 'edit') {
+          delete fields.typing;
+          delete fields.draft;
+        }
         this.#broadcast(room, conn, {
           type: 'presence',
           replicaId: conn.replicaId,
@@ -389,6 +445,74 @@ export class SyncServer {
     if (!room || !room.members.delete(conn)) return;
     this.#broadcast(room, conn, { type: 'leave', replicaId: conn.replicaId });
     if (room.members.size === 0) this.#scheduleEviction(room.boardId);
+  }
+
+  // ───────────────────────────── rate limits ─────────────────────────────
+
+  #newLimits(): ConnectionLimits | undefined {
+    const rates = this.#opts.rates;
+    if (!rates) return undefined;
+    const now = this.#opts.now();
+    return {
+      messages: new TokenBucket(rates.messages, now),
+      bytes: new TokenBucket(rates.bytes, now),
+      ops: new TokenBucket(rates.ops, now),
+      notBefore: 0,
+      refused: false,
+    };
+  }
+
+  /** Charges one received frame; false when the connection was refused. */
+  #admit(conn: Connection, bytes: number): boolean {
+    const limits = conn.limits;
+    if (!limits) return true;
+    if (limits.refused) return false;
+    return this.#charge(conn, limits, [
+      [limits.messages, 1],
+      [limits.bytes, bytes],
+    ]);
+  }
+
+  #admitOps(conn: Connection, count: number): boolean {
+    const limits = conn.limits;
+    if (!limits) return true;
+    if (limits.refused) return false;
+    return this.#charge(conn, limits, [[limits.ops, count]]);
+  }
+
+  #charge(
+    conn: Connection,
+    limits: ConnectionLimits,
+    charges: readonly (readonly [TokenBucket, number])[],
+  ): boolean {
+    const rates = this.#opts.rates;
+    if (!rates) return true;
+    const now = this.#opts.now();
+    let wait = 0;
+    for (const [bucket, n] of charges) {
+      // A bucket's delay already includes the debt of the messages queued before this one.
+      const delay = bucket.take(n, now, rates.maxDelayMs);
+      if (delay === undefined) {
+        limits.refused = true;
+        this.#opts.log.warn(
+          { board: conn.room?.boardId, replica: conn.replicaId },
+          'connection over its rate limit',
+        );
+        this.#fail(conn, 'RATE_LIMIT', 'Too many messages; slow down');
+        return false;
+      }
+      wait = Math.max(wait, delay);
+    }
+    limits.notBefore = Math.max(limits.notBefore, now + wait);
+    return true;
+  }
+
+  /** Holds a throttled connection back until its buckets are out of debt. */
+  async #throttle(conn: Connection): Promise<void> {
+    const limits = conn.limits;
+    if (!limits) return;
+    const wait = limits.notBefore - this.#opts.now();
+    if (wait > 0) await sleep(wait);
   }
 
   // ───────────────────────────── rooms ─────────────────────────────
@@ -461,4 +585,14 @@ export class SyncServer {
       conn.socket.ping();
     }
   }
+}
+
+function rawLength(data: RawData): number {
+  if (Buffer.isBuffer(data)) return data.length;
+  if (Array.isArray(data)) return data.reduce((n, b) => n + b.length, 0);
+  return data.byteLength;
+}
+
+function isOpen(socket: WebSocket): boolean {
+  return socket.readyState === WebSocket.OPEN;
 }

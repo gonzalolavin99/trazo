@@ -52,6 +52,19 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    /** Per-connection and per-IP rate limits (PLAN §10); `false` disables them. */
+    RATE_LIMIT_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** Concurrent WebSocket connections allowed from one client IP. */
+    WS_MAX_CONNECTIONS_PER_IP: z.coerce.number().int().positive().default(32),
+    /** Boards one client IP may create per hour. */
+    BOARD_CREATES_PER_HOUR: z.coerce.number().positive().default(30),
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || e.ALLOWED_ORIGINS.length > 0, {
+    error: 'production needs ALLOWED_ORIGINS (the web app origins)',
+    path: ['ALLOWED_ORIGINS'],
   })
   .refine((e) => e.DATABASE_SSL !== 'verify' || e.DATABASE_CA_CERT, {
     error: 'DATABASE_SSL=verify needs DATABASE_CA_CERT',

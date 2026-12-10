@@ -26,6 +26,8 @@ browser ──https──> Vercel (static web, apps/web)
 | `PUBLIC_WEB_URL`                                                        | web origin             | Base of the share links                                                                        |
 | `GC_ENABLED`                                                            | `true` (default)       | Tombstone GC + compaction (MR-14); `false` turns it off                                        |
 | `GC_REPLICA_TTL_DAYS` / `GC_TOMBSTONE_TTL_DAYS` / `GC_INTERVAL_MINUTES` | 30 / 7 / 60 (defaults) | When a replica counts as dead; how old a delete must be; how often loaded boards are collected |
+| `RATE_LIMIT_ENABLED`                                                    | `true` (default)       | Per-connection and per-IP limits (docs/PROTOCOL.md § Limits)                                   |
+| `WS_MAX_CONNECTIONS_PER_IP` / `BOARD_CREATES_PER_HOUR`                  | 32 / 30 (defaults)     | Concurrent sockets and board creations allowed per client IP                                   |
 
 ## Operations
 
@@ -34,4 +36,5 @@ browser ──https──> Vercel (static web, apps/web)
 - **Health**: `/healthz` (process up), `/readyz` (database reachable).
 - **Backups**: Supabase daily backups (paid plans add PITR). Manual dump: `pg_dump "$DATABASE_URL" -Fc > trazo.dump`.
 - **GC**: logged as `gc` with `purged` / `compacted` counts. If a GC bug is suspected, set `GC_ENABLED=false` and restart: nothing else depends on it, and purged shapes stay purged (they were already deleted).
+- **Rate limits**: hits are logged as `connection over its rate limit` (WebSocket), `too many websocket connections from one address` and `board creation rate limit` (HTTP). Behind a proxy the client IP comes from `X-Forwarded-For` (`TRUST_PROXY=true`), which a client can prepend to: the per-IP limits are a brake on accidents and casual abuse, not a defence against a determined attacker.
 - **Rotating the DB password**: reset it in Supabase, update `DATABASE_URL` in Render; the service restarts.

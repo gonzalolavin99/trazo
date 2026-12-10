@@ -13,6 +13,25 @@ describe('env', () => {
     expect(env.ALLOWED_ORIGINS).toEqual(['http://a.test', 'https://b.test']);
   });
 
+  it('parses rate limits and requires allowed origins in production', () => {
+    const env = loadEnv({ DATABASE_URL: 'postgres://u:p@h/db', RATE_LIMIT_ENABLED: 'false' });
+    expect(env).toMatchObject({
+      RATE_LIMIT_ENABLED: false,
+      WS_MAX_CONNECTIONS_PER_IP: 32,
+      BOARD_CREATES_PER_HOUR: 30,
+    });
+    expect(() => loadEnv({ DATABASE_URL: 'postgres://h/db', NODE_ENV: 'production' })).toThrow(
+      /ALLOWED_ORIGINS/,
+    );
+    expect(
+      loadEnv({
+        DATABASE_URL: 'postgres://h/db',
+        NODE_ENV: 'production',
+        ALLOWED_ORIGINS: 'https://app.test',
+      }).ALLOWED_ORIGINS,
+    ).toEqual(['https://app.test']);
+  });
+
   it('parses TLS and boot flags', () => {
     const env = loadEnv({
       DATABASE_URL: 'postgres://u:p@h/db',

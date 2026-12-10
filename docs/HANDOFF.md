@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-24 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-25 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,11 +23,10 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…24, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…25, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **TZ-25**: limits, rate limiting (per connection: messages/s, ops/s, bytes/s → `RATE_LIMIT`), view-only enforcement review, Origin check, security headers on the API.
 - **TZ-26**: Playwright E2E in CI with two browser contexts: sync, offline + reload, undo isolation, text, arrows and frames, an axe scan. The ad-hoc scripts the previous session used are not in the repo; write proper specs under `apps/web/e2e/`.
 - Then TZ-27 (benchmarks), TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
 
