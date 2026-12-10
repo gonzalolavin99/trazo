@@ -39,7 +39,8 @@ pnpm format:check
 pnpm test
 pnpm test:fuzz         # more seeds (nightly)
 pnpm test:e2e          # Playwright, starts its own server + web (needs Postgres)
-pnpm bench
+pnpm bench             # engine + sync benchmarks (README § Performance)
+pnpm bench:render      # Playwright: pan 2 048 shapes, ≥ 30 fps
 pnpm db:migrate
 pnpm dev
 ```

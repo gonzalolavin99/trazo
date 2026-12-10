@@ -1,0 +1,18 @@
+{
+  "name": "@trazo/bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Benchmarks of the trazo engine and sync path (docs/PLAN.md §11)",
+  "type": "module",
+  "scripts": {
+    "bench": "tsx src/run.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@trazo/crdt": "workspace:*",
+    "@trazo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

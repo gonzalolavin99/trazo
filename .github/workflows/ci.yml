@@ -97,3 +97,67 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report/
           retention-days: 7
+
+  bench:
+    name: Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trazo
+          POSTGRES_PASSWORD: trazo
+          POSTGRES_DB: trazo_bench
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U trazo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://trazo:trazo@localhost:5432/trazo_bench
+      # The commit to compare with: the PR base, or the previous head of the branch.
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare the base commit
+        id: base
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] \
+            || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "No base commit to compare with."; exit 0
+          fi
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          if [ ! -f "$RUNNER_TEMP/base/packages/bench/src/run.ts" ]; then
+            echo "The base has no benchmarks yet."; exit 0
+          fi
+          (cd "$RUNNER_TEMP/base" && pnpm install --frozen-lockfile --filter @trazo/bench...)
+          echo "dir=$RUNNER_TEMP/base" >> "$GITHUB_OUTPUT"
+      - name: Engine benchmarks (base and head, two interleaved rounds)
+        env:
+          BASE_DIR: ${{ steps.base.outputs.dir }}
+        run: |
+          out="$RUNNER_TEMP/bench"; mkdir -p "$out"
+          for round in 1 2; do
+            if [ -n "$BASE_DIR" ]; then
+              (cd "$BASE_DIR" && pnpm -s --filter @trazo/bench bench --json "$out/base-$round.json")
+            fi
+            pnpm -s --filter @trazo/bench bench --json "$out/head-$round.json"
+          done
+          if [ -n "$BASE_DIR" ]; then
+            pnpm -s --filter @trazo/bench exec tsx src/compare.ts \
+              --base "$out"/base-*.json --head "$out"/head-*.json
+          fi
+      - name: Install Chromium
+        run: pnpm --filter @trazo/web exec playwright install --with-deps chromium
+      - name: Render benchmark (2 048 shapes, at least 30 fps)
+        run: pnpm bench:render

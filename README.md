@@ -24,6 +24,20 @@ Real-time **collaborative whiteboard** that keeps working **offline** and merges
 
 Correctness is checked by a **network simulator**: many replicas, thousands of random operations, messages delayed, reordered, duplicated and partitioned — every replica must end in the same state. Failures shrink to a minimal reproducing sequence.
 
+## Performance
+
+Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm bench:render` (Playwright, headless Chromium) on a 4-vCPU Linux container with Node 22. CI runs both on every push: the engine benchmarks fail on a regression over 20 % against the previous commit (best of two interleaved rounds on the same runner), the render benchmark below 30 fps.
+
+| Benchmark                                                             | Target   | Measured                 |
+| --------------------------------------------------------------------- | -------- | ------------------------ |
+| Apply 100 000 remote ops (4 people, ~15 000 shapes)                   | < 1 s    | ~340 ms                  |
+| Materialize a board of 10 000 shapes                                  | < 50 ms  | ~9 ms                    |
+| Join a 50 000-op board from scratch (opsSince, encode, decode, apply) | < 2 s    | ~420 ms                  |
+| Join the same board from a snapshot                                   | < 500 ms | ~70 ms                   |
+| Create 20 000 shapes locally                                          | < 500 ms | ~55 ms                   |
+| Type 10 000 characters into one text                                  | < 500 ms | ~100 ms                  |
+| Pan a board of 2 048 shapes                                           | ≥ 30 fps | 60 fps (p95 frame 17 ms) |
+
 ## Stack
 
 TypeScript monorepo (pnpm workspaces) · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.

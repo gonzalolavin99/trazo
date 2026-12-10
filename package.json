@@ -22,7 +22,9 @@
     "dev": "pnpm --parallel --filter @trazo/server --filter @trazo/web dev",
     "db:migrate": "pnpm --filter @trazo/server db:migrate",
     "build": "pnpm --filter @trazo/web build",
-    "test:e2e": "pnpm --filter @trazo/web e2e"
+    "test:e2e": "pnpm --filter @trazo/web e2e",
+    "bench": "pnpm --filter @trazo/bench bench",
+    "bench:render": "pnpm --filter @trazo/web bench"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

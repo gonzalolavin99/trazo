@@ -15,7 +15,6 @@ const WEB_URL = `http://localhost:${WEB_PORT}`;
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://trazo:trazo@localhost:5432/trazo';
 
 export default defineConfig({
-  testDir: './e2e',
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
@@ -28,7 +27,11 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', testDir: './e2e', use: { ...devices['Desktop Chrome'] } },
+    // Benchmarks (TZ-27) run on their own: `pnpm bench:render`.
+    { name: 'bench', testDir: './bench', use: { ...devices['Desktop Chrome'] } },
+  ],
   webServer: [
     {
       command: 'pnpm --filter @trazo/server exec tsx src/main.ts',

@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-26 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-27 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,18 +23,19 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…26, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…27, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **Next**: TZ-27 (benchmarks), TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
 
 ## Local setup and checks
 
 - Node 22, pnpm 10. Postgres runs as a service in the container: `service postgresql start` (the server tests need it), then `pnpm db:migrate`.
-- `pnpm check` runs lint, format check, typecheck and all tests (346 at TZ-25). `pnpm test:fuzz` is the long simulator run.
+- `pnpm check` runs lint, format check, typecheck and all tests (354 at TZ-27). `pnpm test:fuzz` is the long simulator run.
 - `pnpm dev` starts the web app on :5173 and the server on :8787 (`apps/server/.env`). Chromium and Playwright are preinstalled for browser checks.
 - `pnpm test:e2e` runs the Playwright specs in `apps/web/e2e/` (two contexts per test; the server on :8788 and the built web app on :5174, against `DATABASE_URL`). In a fresh container the local DB needs the role first: `sudo -u postgres psql -c "CREATE ROLE trazo LOGIN SUPERUSER PASSWORD 'trazo'" -c "CREATE DATABASE trazo OWNER trazo"`.
+- `pnpm bench` (engine, `packages/bench`) and `pnpm bench:render` (Playwright project `bench` in `apps/web/bench/`). CI's `bench` job compares against the base commit with `packages/bench/src/compare.ts`; results on this container swing by ±25 % run to run, hence best-of-N and two interleaved rounds per side.
 - CI is `.github/workflows/ci.yml` (plus CodeQL); check runs with `gh api repos/gonzalolavin99/trazo/actions/runs?head_sha=<sha>`.
 
 ## Gotchas learned

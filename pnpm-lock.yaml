@@ -137,6 +137,19 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15)
 
+  packages/bench:
+    dependencies:
+      '@trazo/crdt':
+        specifier: workspace:*
+        version: link:../crdt
+      '@trazo/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   packages/crdt: {}
 
   packages/protocol:
