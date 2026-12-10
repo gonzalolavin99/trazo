@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-36 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-37 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,11 +23,11 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…27, TZ-29…31, TZ-33…36; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…27, TZ-29…31, TZ-33…37; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **Next**: TZ-37 (Stryker), TZ-38 (release automation), then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-38 (release automation), then TZ-28 (README GIF and a final docs pass).
 
 ## Local setup and checks
 
@@ -36,6 +36,7 @@ TZ-01…27, TZ-29…31, TZ-33…36; TZ-32 partly done (Docker image, Render blue
 - `pnpm dev` starts the web app on :5173 and the server on :8787 (`apps/server/.env`). Chromium and Playwright are preinstalled for browser checks.
 - `pnpm test:e2e` runs the Playwright specs in `apps/web/e2e/` (two contexts per test; the server on :8788 and the built web app on :5174, against `DATABASE_URL`). In a fresh container the local DB needs the role first: `sudo -u postgres psql -c "CREATE ROLE trazo LOGIN SUPERUSER PASSWORD 'trazo'" -c "CREATE DATABASE trazo OWNER trazo"`.
 - `pnpm bench` (engine, `packages/bench`) and `pnpm bench:render` (Playwright project `bench` in `apps/web/bench/`). CI's `bench` job compares against the base commit with `packages/bench/src/compare.ts`; results on this container swing by ±25 % run to run, hence best-of-N and two interleaved rounds per side.
+- `pnpm --filter @trazo/crdt mutation` (Stryker, ~6 min here; config in `packages/crdt/stryker.config.json`). `.github/workflows/nightly.yml` runs it and the 5 000-seed fuzz every night.
 - CI is `.github/workflows/ci.yml` (plus CodeQL); check runs with `gh api repos/gonzalolavin99/trazo/actions/runs?head_sha=<sha>`.
 
 ## Gotchas learned

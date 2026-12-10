@@ -38,6 +38,10 @@ Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm benc
 | Type 10 000 characters into one text                                  | < 500 ms | ~100 ms                  |
 | Pan a board of 2 048 shapes                                           | ≥ 30 fps | 60 fps (p95 frame 17 ms) |
 
+## Mutation testing
+
+`pnpm --filter @trazo/crdt mutation` runs [Stryker](https://stryker-mutator.io) on the engine: it changes the code in small ways (flips a comparison, drops a statement…) and checks that some test fails each time. Mutation score: **81.9 %** (1 463 of 1 809 mutants killed or timed out; 2026-12-10). It runs nightly and fails under 70 %; the HTML report is kept as an artifact.
+
 ## Stack
 
 TypeScript monorepo (pnpm workspaces) · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.
