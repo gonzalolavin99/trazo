@@ -1,4 +1,4 @@
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Frame } from './transform';
 import { HANDLES, arrowHead, cornersOf, handlePoint, rotateHandlePoint } from './transform';
 import type { Draft } from './interaction';

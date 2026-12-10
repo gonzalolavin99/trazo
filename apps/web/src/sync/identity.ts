@@ -1,4 +1,6 @@
 /** Display name and colour shown to collaborators; kept on this device (PLAN §7.4). */
+import { t } from '../i18n';
+
 const PALETTE = ['#3157d5', '#c2410c', '#15803d', '#a21caf', '#0e7490', '#b45309', '#be123c'];
 
 export interface Identity {
@@ -24,7 +26,7 @@ export function loadIdentity(storage: Storage, random: () => number): Identity {
     // fall through to a new identity
   }
   const identity = {
-    name: `Guest ${Math.floor(random() * 9000 + 1000)}`,
+    name: t.guest(Math.floor(random() * 9000 + 1000)),
     color: PALETTE[Math.floor(random() * PALETTE.length)] ?? '#3157d5',
   };
   storage.setItem('trazo:identity', JSON.stringify(identity));

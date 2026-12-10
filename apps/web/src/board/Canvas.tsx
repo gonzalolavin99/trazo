@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Camera } from './camera';
 import { DEFAULT_CAMERA } from './camera';
 import { paintOrder } from './scene';
@@ -52,7 +52,7 @@ export function Canvas({
       role="application"
       tabIndex={0}
       aria-label={t.boardLabel}
-      aria-roledescription="whiteboard"
+      aria-roledescription={t.boardRole}
       {...handlers}
     >
       <g

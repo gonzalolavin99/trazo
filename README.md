@@ -14,6 +14,7 @@ Real-time **collaborative whiteboard** that keeps working **offline** and merges
 - Per-user undo/redo that never undoes someone else's work.
 - Edit and view-only links (tokens in the URL fragment), which the board's editors can change; boards can be deleted, and unused ones are removed after 180 days.
 - Usable with the keyboard alone, with a shortcut sheet (`?`) and screen-reader announcements.
+- In English and Spanish, following the browser's language.
 
 ## The engine
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import { TOOL_KEYS } from './keymap';
 import { TOOLS } from './interaction';
 

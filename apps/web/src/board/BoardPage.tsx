@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import { loadIdentity, syncUrl } from '../sync/identity';
 import type { SyncStatus } from '../sync/client';
 import type { PresenceFields, PresenceStore } from '../sync/presence';

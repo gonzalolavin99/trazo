@@ -1,6 +1,6 @@
 import type { CharRef, ShapeId } from '@trazo/crdt';
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import { geometryOf } from './geometry';
 import type { BoardStore } from './store';
 import { useShape } from './store';

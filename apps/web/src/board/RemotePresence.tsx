@@ -1,6 +1,6 @@
 import type { ShapeId } from '@trazo/crdt';
 import { memo, useSyncExternalStore } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Peer, PresenceStore } from '../sync/presence';
 import type { BoardStore } from './store';
 import { useShape } from './store';

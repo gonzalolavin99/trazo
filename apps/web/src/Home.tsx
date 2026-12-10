@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createBoard } from './api/boards';
 import { rememberLinks } from './board/access';
-import { t } from './i18n/en';
+import { t } from './i18n';
 
 export function Home({ navigate }: { readonly navigate: (url: string) => void }) {
   const [state, setState] = useState<'idle' | 'creating' | 'failed'>('idle');

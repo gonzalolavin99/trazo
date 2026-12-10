@@ -1,0 +1,158 @@
+import type { Strings } from './en';
+
+/** Spanish strings (PLAN §13, later ideas). Same shape as `en`, checked by the type. */
+export const es: Strings = {
+  appName: 'trazo',
+  tagline: 'Una pizarra que sigue funcionando sin conexión y fusiona los cambios sin conflictos.',
+  newBoard: 'Nueva pizarra',
+  creatingBoard: 'Creando…',
+  createFailed: 'No se pudo crear la pizarra. ¿Está funcionando el servidor?',
+  boardLabel: 'Lienzo de la pizarra',
+  loading: 'Abriendo la pizarra…',
+  status: {
+    connecting: 'Conectando…',
+    online: 'En línea',
+    syncing: (n: number) => `Sincronizando (${n} pendientes)`,
+    offline:
+      'Sin conexión: los cambios se guardan en este dispositivo y se sincronizarán cuando vuelva la conexión.',
+    offlineShort: 'Sin conexión',
+    errorShort: 'Desconectado',
+  },
+  errors: {
+    BAD_TOKEN: 'Este enlace ya no es válido. Pide uno nuevo.',
+    BOARD_NOT_FOUND: 'Esta pizarra no existe o se ha borrado.',
+    READ_ONLY: 'Este es un enlace de solo lectura.',
+    UPGRADE_REQUIRED: 'Hay una nueva versión de trazo. Recarga la página.',
+    TOO_FAR_BEHIND: 'Esta pizarra se limpió mientras este dispositivo estaba desconectado.',
+    generic: 'Algo ha fallado. Tus cambios se conservan en este dispositivo.',
+  },
+  recovery: {
+    title: 'Este dispositivo estuvo demasiado tiempo desconectado',
+    body: (n: number) =>
+      n === 0
+        ? 'La pizarra se limpió mientras tanto, así que esta copia no se puede fusionar. Recarga para ver la pizarra actual.'
+        : `La pizarra se limpió mientras tanto, así que ${n === 1 ? 'un cambio hecho' : `${n} cambios hechos`} en este dispositivo no se ${n === 1 ? 'puede' : 'pueden'} fusionar. Descárgalos para guardar una copia y luego recarga para ver la pizarra actual.`,
+    download: 'Descargar mis cambios',
+    reload: 'Recargar la pizarra',
+  },
+  missingToken: 'A este enlace le falta su clave de acceso. Abre el enlace completo que te dieron.',
+  share: {
+    open: 'Compartir',
+    title: 'Compartir esta pizarra',
+    editLabel: 'Enlace de edición: quien lo tenga puede cambiar la pizarra',
+    viewLabel: 'Enlace de lectura: quien lo tenga puede verla, no cambiarla',
+    copy: 'Copiar',
+    copied: 'Copiado',
+    viewUnknown:
+      'El enlace de lectura se muestra en el dispositivo que creó la pizarra o cambió sus enlaces por última vez. Cambia los enlaces para obtener uno nuevo.',
+    retention: (days: number) =>
+      `Las pizarras que nadie abre en ${days} días se borran, con todo su contenido.`,
+    manage: 'Gestionar',
+    rotate: 'Cambiar enlaces…',
+    rotateConfirm:
+      'Los enlaces de edición y de lectura actuales dejarán de funcionar para todos, incluidas las personas que están ahora en la pizarra. ¿Continuar?',
+    rotateDo: 'Cambiar enlaces',
+    rotateFailed: 'No se pudieron cambiar los enlaces. Inténtalo de nuevo cuando tengas conexión.',
+    remove: 'Borrar pizarra…',
+    removeConfirm:
+      'La pizarra y todo su contenido se borrarán para todos. No se puede deshacer. ¿Continuar?',
+    removeDo: 'Borrar pizarra',
+    removeFailed: 'No se pudo borrar la pizarra. Inténtalo de nuevo cuando tengas conexión.',
+    cancel: 'Cancelar',
+    close: 'Cerrar',
+  },
+  toolbar: 'Herramientas',
+  tools: {
+    select: 'Seleccionar',
+    hand: 'Mano',
+    rect: 'Rectángulo',
+    ellipse: 'Elipse',
+    line: 'Línea',
+    arrow: 'Flecha',
+    pen: 'Lápiz',
+    text: 'Texto',
+    sticky: 'Nota',
+    frame: 'Marco',
+  },
+  frameLabel: 'Marco',
+  rotate: 'Girar',
+  boardRole: 'pizarra',
+  guest: (n: number) => `Invitado ${n}`,
+  style: {
+    panel: 'Estilo',
+    stroke: 'Trazo',
+    fill: 'Relleno',
+    width: 'Grosor del trazo',
+    opacity: 'Opacidad',
+    fontSize: 'Tamaño de letra',
+    color: (c: string) => (c === 'transparent' ? 'Ninguno' : c),
+  },
+  arrange: {
+    label: 'Ordenar',
+    front: 'Traer al frente',
+    forward: 'Traer adelante',
+    backward: 'Enviar atrás',
+    back: 'Enviar al fondo',
+  },
+  duplicate: 'Duplicar',
+  delete: 'Borrar',
+  exportLabel: 'Exportar',
+  exportSvg: 'SVG',
+  exportPng: 'PNG',
+  exportHint: (selection: boolean) =>
+    selection ? 'Exportar la selección' : 'Exportar toda la pizarra',
+  nothingToExport: 'La pizarra está vacía: no hay nada que exportar.',
+  pasteFailed: 'El portapapeles no contiene nada que trazo pueda pegar.',
+  editText: 'Editar texto',
+  presence: { typing: (name: string) => `${name} está escribiendo…` },
+  zoomReset: 'Volver al zoom 100 %',
+  undo: 'Deshacer',
+  redo: 'Rehacer',
+  undoSkipped: (n: number) =>
+    n === 1
+      ? 'Se mantuvo un cambio porque otra persona lo editó después que tú.'
+      : `Se mantuvieron ${n} cambios porque otras personas los editaron después que tú.`,
+  a11y: {
+    shapeNames: {
+      rect: 'Rectángulo',
+      ellipse: 'Elipse',
+      line: 'Línea',
+      arrow: 'Flecha',
+      path: 'Dibujo',
+      text: 'Texto',
+      sticky: 'Nota',
+      frame: 'Marco',
+    },
+    shape: 'Forma',
+    selected: (what: string) => `${what} seleccionado`,
+    selectedMany: (n: number) => `${n} formas seleccionadas`,
+    joined: (name: string) => `${name} se ha unido a la pizarra`,
+    left: (name: string) => `${name} ha salido de la pizarra`,
+  },
+  shortcuts: {
+    open: 'Atajos de teclado',
+    title: 'Atajos de teclado',
+    close: 'Cerrar',
+    groups: {
+      tools: 'Herramientas',
+      shapes: 'Formas',
+      view: 'Vista',
+    },
+    items: {
+      enter:
+        'Editar el texto o la nota seleccionados; sin selección, añadir una forma de la herramienta actual en el centro de la vista',
+      cycle: 'Seleccionar la forma siguiente / anterior (la pizarra debe tener el foco)',
+      nudge: 'Mover la selección 1 px (10 px con Mayús)',
+      delete: 'Borrar la selección',
+      selectAll: 'Seleccionar todo',
+      duplicate: 'Duplicar',
+      arrange: 'Traer adelante / enviar atrás (con Mayús: al frente / al fondo)',
+      undo: 'Deshacer / rehacer',
+      escape: 'Cancelar, dejar de editar, quitar la selección',
+      zoom: 'Acercar / alejar / restablecer',
+      fit: 'Ajustar el zoom a todo',
+      pan: 'Desplazar la vista mientras se mantiene (o la herramienta Mano)',
+      help: 'Mostrar esta lista',
+    },
+  },
+};

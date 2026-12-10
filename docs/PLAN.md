@@ -433,7 +433,7 @@ One task = one PR titled `TZ-xx: …`, tests included, CI green, dependencies me
 - End-to-end encrypted boards (server stores opaque ops; requires client-side snapshots).
 - Accounts and board permissions.
 - Horizontal scaling (§7.5).
-- Spanish UI translation.
+- ~~Spanish UI translation.~~ Done: `apps/web/src/i18n/es.ts`, picked from the browser language.
 
 ---
 

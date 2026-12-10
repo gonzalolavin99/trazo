@@ -1,4 +1,4 @@
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { SyncStatus } from '../sync/client';
 
 /** The full sentence for a status (PLAN §8.6: errors written for humans). */

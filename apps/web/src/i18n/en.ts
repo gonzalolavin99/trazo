@@ -1,5 +1,5 @@
-/** All user-facing strings (docs/PLAN.md §8.6): translations replace this module. */
-export const t = {
+/** All user-facing strings in English (docs/PLAN.md §8.6); other languages mirror this shape. */
+export const en = {
   appName: 'trazo',
   tagline: 'A whiteboard that keeps working offline and merges without conflicts.',
   newBoard: 'New board',
@@ -26,7 +26,7 @@ export const t = {
   },
   recovery: {
     title: 'This device was away too long',
-    body: (n: number) =>
+    body: (n: number): string =>
       n === 0
         ? 'The board was cleaned up in the meantime, so this copy cannot be merged. Reload to get the current board.'
         : `The board was cleaned up in the meantime, so ${n === 1 ? 'one change' : `${n} changes`} made on this device cannot be merged. Download them to keep a copy, then reload to get the current board.`,
@@ -74,6 +74,8 @@ export const t = {
   },
   frameLabel: 'Frame',
   rotate: 'Rotate',
+  boardRole: 'whiteboard',
+  guest: (n: number) => `Guest ${n}`,
   style: {
     panel: 'Style',
     stroke: 'Stroke',
@@ -81,7 +83,7 @@ export const t = {
     width: 'Stroke width',
     opacity: 'Opacity',
     fontSize: 'Font size',
-    color: (c: string) => (c === 'transparent' ? 'None' : c),
+    color: (c: string): string => (c === 'transparent' ? 'None' : c),
   },
   arrange: {
     label: 'Arrange',
@@ -95,7 +97,7 @@ export const t = {
   exportLabel: 'Export',
   exportSvg: 'SVG',
   exportPng: 'PNG',
-  exportHint: (selection: boolean) =>
+  exportHint: (selection: boolean): string =>
     selection ? 'Export the selection' : 'Export the whole board',
   nothingToExport: 'The board is empty: nothing to export.',
   pasteFailed: 'The clipboard holds nothing trazo can paste.',
@@ -104,7 +106,7 @@ export const t = {
   zoomReset: 'Reset zoom to 100%',
   undo: 'Undo',
   redo: 'Redo',
-  undoSkipped: (n: number) =>
+  undoSkipped: (n: number): string =>
     n === 1
       ? 'One change was kept because someone else edited it after you.'
       : `${n} changes were kept because someone else edited them after you.`,
@@ -151,4 +153,6 @@ export const t = {
       help: 'Show this list',
     },
   },
-} as const;
+};
+
+export type Strings = typeof en;

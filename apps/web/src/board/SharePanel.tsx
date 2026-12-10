@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { BoardInfo, NewLinks } from '../api/boards';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Access } from './access';
 import { linkFor } from './access';
 

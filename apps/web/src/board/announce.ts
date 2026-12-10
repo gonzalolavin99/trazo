@@ -3,7 +3,7 @@
  * joining or leaving, as short sentences for screen readers.
  */
 import type { ShapeState } from '@trazo/crdt';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Peer } from '../sync/presence';
 
 const MAX_TEXT = 60;

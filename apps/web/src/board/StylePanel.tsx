@@ -1,5 +1,5 @@
 import type { Json, ShapeId } from '@trazo/crdt';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import type { Arrange } from './arrange';
 import type { BoardStore } from './store';
 import { useShape } from './store';

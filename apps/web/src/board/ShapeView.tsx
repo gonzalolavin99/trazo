@@ -1,7 +1,7 @@
 import type { ShapeId, ShapeLookup, ShapeState } from '@trazo/crdt';
 import { arrowEnds } from '@trazo/crdt';
 import { memo } from 'react';
-import { t } from '../i18n/en';
+import { t } from '../i18n';
 import { geometryOf, styleOf } from './geometry';
 import { pathData } from './simplify';
 import { arrowHead, endpointsOf } from './transform';
