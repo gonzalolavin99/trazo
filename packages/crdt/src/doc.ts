@@ -182,6 +182,8 @@ export class Doc {
   readonly #waitingOn = new Map<string, Set<ReplicaId>>();
 
   readonly #listeners = new Set<ChangeListener>();
+  /** Greatest `z` of all shapes (`null`: none), or `undefined` when it must be recomputed. */
+  #topZCache: string | null | undefined = undefined;
   #tx:
     | { id: string | undefined; ops: Op[]; shapes: Set<ShapeId>; meta: boolean; before: Before[] }
     | undefined;
@@ -269,6 +271,7 @@ export class Doc {
       if (this.#purged.has(id)) continue;
       this.#shapes.delete(id);
       this.#purged.add(id);
+      this.#topZCache = undefined;
       removed.push(id);
     }
     if (removed.length === 0) return removed;
@@ -504,11 +507,13 @@ export class Doc {
   }
 
   #topZ(): string | null {
+    if (this.#topZCache !== undefined) return this.#topZCache;
     let top: string | null = null;
     for (const shape of this.#shapes.values()) {
       const z = zOf(shape);
       if (top === null || z > top) top = z;
     }
+    this.#topZCache = top;
     return top;
   }
 
@@ -713,6 +718,8 @@ export class Doc {
         const props = new Map<string, Register<Json>>();
         for (const [key, value] of Object.entries(op.props)) props.set(key, { value, ts });
         props.set(Z_KEY, { value: op.z, ts });
+        const top = this.#topZCache;
+        if (top === null || (top !== undefined && op.z > top)) this.#topZCache = op.z;
         this.#shapes.set(id, {
           id,
           type: op.type,
@@ -725,9 +732,11 @@ export class Doc {
       }
       case 'set':
         writeRegister(this.#shape(op.shape).props, op.key, op.value, ts);
+        if (op.key === Z_KEY) this.#topZCache = undefined;
         break;
       case 'setMany': {
         const props = this.#shape(op.shape).props;
+        if (Object.hasOwn(op.values, Z_KEY)) this.#topZCache = undefined;
         for (const [key, value] of Object.entries(op.values)) writeRegister(props, key, value, ts);
         break;
       }

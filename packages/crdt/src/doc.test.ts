@@ -225,6 +225,24 @@ describe('Doc — merge rules (intention tests)', () => {
     expect(a.materialize().shapes.at(-1)?.id).toBe(s3);
   });
 
+  it('MR-06 a new shape goes on top after any z change, remote create or purge', () => {
+    const a = makeDoc('a');
+    const b = makeDoc('b');
+    const top = () => a.materialize().shapes.at(-1)?.id;
+    const s1 = a.create('rect', {});
+    const s2 = a.create('rect', {});
+    a.setMany(s1, { z: a.zBetween(null, 'a0') }); // to the back via setMany
+    expect(top()).toBe(s2);
+    a.set(s1, 'z', a.zBetween(a.getProp(s2, 'z') as string, null)); // to the front via set
+    expect(a.create('rect', {})).toBe(top());
+    b.create('rect', {}, { z: 'zzzz' });
+    syncInto(a, b); // a remote create above everything
+    expect(a.create('rect', {})).toBe(top());
+    a.delete(s2);
+    a.purge([s2]);
+    expect(a.create('rect', {})).toBe(top());
+  });
+
   it('MR-07 board meta is a map of LWW registers', () => {
     const a = makeDoc('a');
     const b = makeDoc('b');
