@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LIMITS,
   PROTOCOL_VERSION,
+  batchOps,
   decodeClientMessage,
   decodeServerMessage,
   encodeMessage,
@@ -238,5 +239,36 @@ describe('codec', () => {
         '{"type":"welcome","protocol":1,"vv":{},"role":"edit","serverTime":0,"snapshot":{}}',
       ),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe('batchOps', () => {
+  const op = (c: number, text = 'x'): Op => ({
+    id: { r: 'a', c },
+    lamport: c,
+    kind: 'create',
+    type: 'text',
+    props: { label: text },
+    z: 'a0',
+  });
+
+  it('keeps order and splits by count', () => {
+    const ops = Array.from({ length: 12 }, (_, i) => op(i + 1));
+    const batches = batchOps(ops, LIMITS.maxMessageBytes, 5);
+    expect(batches.map((b) => b.length)).toEqual([5, 5, 2]);
+    expect(batches.flat()).toEqual(ops);
+    expect(batchOps([])).toEqual([]);
+  });
+
+  it('keeps every encoded message within the byte limit, multi-byte text included', () => {
+    const big = 'é€😀'.repeat(2_000); // ~18 KB of UTF-8 per op
+    const ops = Array.from({ length: 200 }, (_, i) => op(i + 1, big));
+    const batches = batchOps(ops);
+    expect(batches.length).toBeGreaterThan(1);
+    expect(batches.flat()).toEqual(ops);
+    for (const b of batches) {
+      const decoded = decodeClientMessage(encodeMessage({ type: 'ops', ops: b }));
+      expect(decoded.ok).toBe(true);
+    }
   });
 });

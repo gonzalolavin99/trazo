@@ -15,6 +15,7 @@ import {
   LIMITS,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  batchOps,
   decodeClientMessage,
   encodeMessage,
 } from '@trazo/protocol';
@@ -382,9 +383,7 @@ export class SyncServer {
         serverTime: this.#opts.now(),
         ...(snapshot ? { snapshot } : {}),
       });
-      for (let i = 0; i < missing.length; i += LIMITS.maxOpsPerMessage) {
-        this.#send(conn, { type: 'ops', ops: missing.slice(i, i + LIMITS.maxOpsPerMessage) });
-      }
+      for (const ops of batchOps(missing)) this.#send(conn, { type: 'ops', ops });
     });
   }
 

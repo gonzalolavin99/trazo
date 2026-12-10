@@ -9,7 +9,7 @@
 import type { DocSnapshot, Op, VersionVector } from '@trazo/crdt';
 import { Doc, TooFarBehindError, vvGet, vvMerge } from '@trazo/crdt';
 import type { ErrorCode, ServerMessage } from '@trazo/protocol';
-import { LIMITS, PROTOCOL_VERSION, decodeServerMessage, encodeMessage } from '@trazo/protocol';
+import { PROTOCOL_VERSION, batchOps, decodeServerMessage, encodeMessage } from '@trazo/protocol';
 
 export type SyncStatus =
   | { readonly kind: 'connecting'; readonly pending: number }
@@ -271,11 +271,11 @@ export class SyncClient {
 
   #flush(): void {
     if (!this.#welcomed || this.#inFlight || this.#socket?.readyState !== OPEN) return;
-    const own = this.#doc
-      .opsSince(this.#serverVv)
-      .filter((op) => op.id.r === this.#doc.replicaId)
-      .slice(0, LIMITS.maxOpsPerMessage);
-    if (own.length === 0) return;
+    // One message at a time, within the protocol's count and byte limits.
+    const own = batchOps(
+      this.#doc.opsSince(this.#serverVv).filter((op) => op.id.r === this.#doc.replicaId),
+    )[0];
+    if (!own) return;
     this.#inFlight = true;
     this.#send({ type: 'ops', ops: own });
   }

@@ -1,3 +1,4 @@
+import { LIMITS, decodeClientMessage } from '@trazo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEEPALIVE_MS, PEER_TTL_MS, PresenceSender, PresenceStore } from './presence';
 
@@ -65,6 +66,17 @@ describe('PresenceSender', () => {
     sender.update({ cursor: { x: 99, y: 99 } }); // nothing new
     vi.advanceTimersByTime(100);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('shares at most LIMITS.maxSelection selected ids, which the server accepts', () => {
+    const send = vi.fn();
+    const sender = new PresenceSender(send, () => Date.now());
+    const ids = Array.from({ length: LIMITS.maxSelection + 500 }, (_, i) => `${String(i + 1)}@a`);
+    sender.update({ selection: ids });
+    vi.advanceTimersByTime(100);
+    const sent = send.mock.lastCall?.[0] as { selection: string[] };
+    expect(sent.selection).toEqual(ids.slice(0, LIMITS.maxSelection));
+    expect(decodeClientMessage(JSON.stringify({ type: 'presence', ...sent })).ok).toBe(true);
   });
 
   it('re-sends everything as a keepalive and after reconnecting', () => {

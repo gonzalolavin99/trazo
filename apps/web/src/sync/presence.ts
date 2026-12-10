@@ -4,7 +4,7 @@
  * dropped after 30 s without news, and sent at most 20 times a second.
  */
 import type { ServerMessage } from '@trazo/protocol';
-import { PRESENCE_HZ } from '@trazo/protocol';
+import { LIMITS, PRESENCE_HZ } from '@trazo/protocol';
 
 export interface Point {
   readonly x: number;
@@ -138,7 +138,14 @@ export class PresenceSender {
   }
 
   update(fields: PresenceFields): void {
-    this.#state = { ...this.#state, ...fields };
+    // Peers only highlight a selection: past the protocol limit, show its first
+    // part rather than have the server refuse the message (and the connection).
+    const selection = fields.selection;
+    const shared =
+      selection && selection.length > LIMITS.maxSelection
+        ? { ...fields, selection: selection.slice(0, LIMITS.maxSelection) }
+        : fields;
+    this.#state = { ...this.#state, ...shared };
     if (this.#timer !== undefined) return;
     const wait = Math.max(0, this.#lastSentAt + 1000 / PRESENCE_HZ - this.#now());
     this.#timer = setTimeout(() => {
