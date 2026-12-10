@@ -28,7 +28,6 @@ TZ-01…31, TZ-33…38 (the whole §13 backlog); TZ-32 partly done (Docker image
 ## Next, in order
 
 - The backlog is done. What remains: the sync server's first deploy (owner's steps above) and an end-to-end check in production; the first release tag (owner chooses the version, CONTRIBUTING § Releases); then the "Later ideas" of PLAN §13 (e.g. Fugue-style text, a compact wire format, horizontal scaling per ADR 0004).
-- Known UI limit: the board bar is a single row; at narrow widths the long offline message in the status badge is cut off.
 
 ## Local setup and checks
 

@@ -32,7 +32,7 @@ import { download, exportSvg, svgToPng } from './exporter';
 import { RemotePresence } from './RemotePresence';
 import { StylePanel } from './StylePanel';
 import { SelectionOverlay } from './SelectionOverlay';
-import { StatusBadge } from './StatusBadge';
+import { StatusBadge, StatusBanner } from './StatusBadge';
 import type { BoardStore } from './store';
 import { TextEditor } from './TextEditor';
 import type { Handle } from './transform';
@@ -558,6 +558,7 @@ function BoardView({
         </button>
         <StatusBadge status={status} />
       </header>
+      <StatusBanner status={status} />
       {shareOpen && (
         <SharePanel
           boardId={boardId}

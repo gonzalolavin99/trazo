@@ -12,6 +12,9 @@ export const t = {
     online: 'Online',
     syncing: (n: number) => `Syncing (${n} pending)`,
     offline: "You're offline — changes are saved on this device and will sync when you're back.",
+    /** Short labels for the badge; the full sentence is shown under the bar. */
+    offlineShort: 'Offline',
+    errorShort: 'Disconnected',
   },
   errors: {
     BAD_TOKEN: 'This link is not valid any more. Ask for a new one.',

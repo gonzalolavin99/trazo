@@ -31,7 +31,7 @@ test('share links, change them and delete the board', async ({ page, browser }) 
   // Change the links: everyone else is disconnected, this tab carries on.
   await panel.getByRole('button', { name: 'Change links…' }).click();
   await panel.getByRole('button', { name: 'Change links', exact: true }).click();
-  await expect(status(bob)).toHaveText('This link is not valid any more. Ask for a new one.');
+  await expect(status(bob)).toContainText('This link is not valid any more. Ask for a new one.');
   await expect(status(viewer)).toHaveAttribute('data-status', 'error');
   await page.waitForLoadState();
   await expectOnline(page);
@@ -52,7 +52,7 @@ test('share links, change them and delete the board', async ({ page, browser }) 
   await panel.getByRole('button', { name: 'Delete board…' }).click();
   await panel.getByRole('button', { name: 'Delete board', exact: true }).click();
   await page.waitForURL((u) => u.pathname === '/');
-  await expect(status(bob2)).toHaveText('This board does not exist or was deleted.');
+  await expect(status(bob2)).toContainText('This board does not exist or was deleted.');
   const leftovers = await page.evaluate(
     (id) => Object.keys(localStorage).filter((k) => k.endsWith(id)),
     links.id,
