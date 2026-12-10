@@ -8,7 +8,7 @@ import { BoardStore } from '../board/store';
 import { Persistence } from '../offline/persistence';
 import type { Lease } from '../offline/replicaPool';
 import { acquireReplica } from '../offline/replicaPool';
-import { restoreDoc } from '../offline/restore';
+import { restoreDoc, seedDoc } from '../offline/restore';
 import type { Stored } from '../offline/storage';
 import { OfflineStorage } from '../offline/storage';
 import type { SyncStatus } from './client';
@@ -55,6 +55,14 @@ async function openDoc(
   random: () => number,
 ): Promise<Doc> {
   const stored = storage ? await storage.load(boardId, lease.replicaId) : EMPTY;
+  if (storage && !stored.snapshot && stored.outbox.length === 0) {
+    const ids = (await storage.pool(boardId)).filter((id) => id !== lease.replicaId);
+    const others = await Promise.all(
+      ids.map(async (id) => ({ replicaId: id, stored: await storage.load(boardId, id) })),
+    );
+    const seeded = seedDoc(others, lease.replicaId, random);
+    if (seeded) return seeded;
+  }
   try {
     return restoreDoc(stored, lease.replicaId, random);
   } catch (error) {

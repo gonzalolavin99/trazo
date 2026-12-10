@@ -32,3 +32,23 @@ test('a board opened once opens again with no network at all, edits included', a
   const bob = await person(browser, links.editUrl);
   await expect(shapes(bob)).toHaveCount(2);
 });
+
+test('a second tab opened offline starts from the first tab’s copy', async ({ page }) => {
+  const links = await createBoard(page);
+  await draw(page, 'Rectangle', [200, 200], [320, 280]);
+  await expect(status(page)).toHaveText('Online');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+    polling: 100,
+  });
+  // Make the first tab save its snapshot now (it also does a second after a change).
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+  });
+
+  const context = page.context();
+  await context.setOffline(true);
+  const tab = await context.newPage(); // the first tab keeps its replica
+  await tab.goto(`/b/${links.id}`);
+  await expect(status(tab)).toHaveAttribute('data-status', 'offline');
+  await expect(shapes(tab, 'rect')).toHaveCount(1);
+});

@@ -44,7 +44,7 @@ TZ-01…27, TZ-29…31, TZ-33…36; TZ-32 partly done (Docker image, Render blue
 - Pointer capture retargets `dblclick` to the `<svg>`: hit-test with `document.elementFromPoint`.
 - Keep the board bar a single fixed-height row, or the canvas moves under an ongoing gesture.
 - Tests: no fake timers with fake-indexeddb; `afterEach(cleanup)` with testing-library; in Playwright, wait with `{ polling: 100 }`, because rAF does not run in background pages.
-- Offline data is per replica (tab). A second tab opened offline while the first is still open gets a fresh replica and an empty board; a cold start (all tabs closed) reuses the pooled replica and works. Seeding a fresh replica from another replica's snapshot would fix it.
+- Offline data is per replica (tab). A fresh replica (e.g. a second tab opened offline) is seeded from the most complete copy another replica of the device keeps (`seedDoc`); it never sends those ops, their owner does.
 - The service worker (`apps/web/public/sw.js`) is only registered in production builds; E2E runs on the built app, so it is active there. Cached assets are matched with `ignoreVary` (vite preview sends `Vary: Origin`).
 - E2E: to cut the sync connection while pages still load, use `context.routeWebSocket` (see `e2e/offline.spec.ts`), not `setOffline` (it leaves the socket open). Before reloading right after a change, wait for the IndexedDB outbox write.
 - The engine is the source of truth for semantics: add an `MR-xx` rule with tests before changing merge behaviour.

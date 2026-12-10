@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Persistence } from './persistence';
 import type { LockManagerLike } from './replicaPool';
 import { MAX_POOL, acquireReplica } from './replicaPool';
-import { restoreDoc } from './restore';
+import { restoreDoc, seedDoc } from './restore';
 import { OfflineStorage } from './storage';
 
 let storage: OfflineStorage;
@@ -213,5 +213,35 @@ describe('Persistence', () => {
       expect.any(Number),
     );
     p.stop();
+  });
+});
+
+describe('seedDoc', () => {
+  it('starts a fresh replica from the most complete copy another replica keeps', () => {
+    const x = restoreDoc({ snapshot: undefined, outbox: [] }, 'x', random());
+    const xOps: Op[] = [];
+    x.onChange((e) => xOps.push(...e.ops));
+    const a = x.create('rect', { x: 1 });
+    const snapshot = x.snapshot();
+    x.set(a, 'x', 2); // only in x's outbox, after its snapshot
+    const y = restoreDoc({ snapshot: undefined, outbox: [] }, 'y', random());
+    y.create('ellipse', {});
+
+    const seeded = seedDoc(
+      [
+        { replicaId: 'y', stored: { snapshot: y.snapshot(), outbox: [] } },
+        { replicaId: 'x', stored: { snapshot, outbox: xOps } },
+        { replicaId: 'empty', stored: { snapshot: undefined, outbox: [] } },
+      ],
+      'fresh',
+      random(),
+    );
+    expect(seeded?.replicaId).toBe('fresh');
+    expect(seeded?.materialize()).toEqual(x.materialize());
+    // Its own ops start at 1 and it never claims the other replica's ops as its own.
+    seeded?.create('rect', {});
+    const own = seeded?.opsSince({ x: 2 }).filter((op) => op.id.r === 'fresh');
+    expect(own?.map((op) => op.id.c)).toEqual([1]);
+    expect(seedDoc([], 'fresh', random())).toBeUndefined();
   });
 });

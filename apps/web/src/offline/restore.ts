@@ -1,5 +1,5 @@
 import type { Op } from '@trazo/crdt';
-import { Doc, vvGet } from '@trazo/crdt';
+import { Doc, vvGet, vvSize } from '@trazo/crdt';
 import type { Stored } from './storage';
 
 /**
@@ -23,4 +23,28 @@ export function restoreDoc(stored: Stored, replicaId: string, random: () => numb
   );
   doc.applyRemote(own.filter((op) => op.id.c > top));
   return doc;
+}
+
+/**
+ * A fresh replica (a second tab, offline) starts from the most complete copy
+ * another replica of this device keeps, instead of an empty board. Those ops
+ * belong to the other replica: this one never sends them, the other one will.
+ */
+export function seedDoc(
+  others: readonly { readonly replicaId: string; readonly stored: Stored }[],
+  replicaId: string,
+  random: () => number,
+): Doc | undefined {
+  let best: Doc | undefined;
+  for (const { replicaId: other, stored } of others) {
+    if (!stored.snapshot && stored.outbox.length === 0) continue;
+    let doc: Doc;
+    try {
+      doc = restoreDoc(stored, other, random);
+    } catch {
+      continue; // a corrupt copy is no seed
+    }
+    if (!best || vvSize(doc.vv) > vvSize(best.vv)) best = doc;
+  }
+  return best && Doc.fromSnapshot(best.snapshot(), { replicaId, random });
 }
