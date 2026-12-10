@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-35 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-36 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,16 +23,16 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…27, TZ-29…31, TZ-33…35; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…27, TZ-29…31, TZ-33…36; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **Next**: TZ-36…38, then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-37 (Stryker), TZ-38 (release automation), then TZ-28 (README GIF and a final docs pass).
 
 ## Local setup and checks
 
 - Node 22, pnpm 10. Postgres runs as a service in the container: `service postgresql start` (the server tests need it), then `pnpm db:migrate`.
-- `pnpm check` runs lint, format check, typecheck and all tests (372 at TZ-35). `pnpm test:fuzz` is the long simulator run.
+- `pnpm check` runs lint, format check, typecheck and all tests (374 at TZ-36). `pnpm test:fuzz` is the long simulator run.
 - `pnpm dev` starts the web app on :5173 and the server on :8787 (`apps/server/.env`). Chromium and Playwright are preinstalled for browser checks.
 - `pnpm test:e2e` runs the Playwright specs in `apps/web/e2e/` (two contexts per test; the server on :8788 and the built web app on :5174, against `DATABASE_URL`). In a fresh container the local DB needs the role first: `sudo -u postgres psql -c "CREATE ROLE trazo LOGIN SUPERUSER PASSWORD 'trazo'" -c "CREATE DATABASE trazo OWNER trazo"`.
 - `pnpm bench` (engine, `packages/bench`) and `pnpm bench:render` (Playwright project `bench` in `apps/web/bench/`). CI's `bench` job compares against the base commit with `packages/bench/src/compare.ts`; results on this container swing by ±25 % run to run, hence best-of-N and two interleaved rounds per side.
@@ -44,5 +44,7 @@ TZ-01…27, TZ-29…31, TZ-33…35; TZ-32 partly done (Docker image, Render blue
 - Pointer capture retargets `dblclick` to the `<svg>`: hit-test with `document.elementFromPoint`.
 - Keep the board bar a single fixed-height row, or the canvas moves under an ongoing gesture.
 - Tests: no fake timers with fake-indexeddb; `afterEach(cleanup)` with testing-library; in Playwright, wait with `{ polling: 100 }`, because rAF does not run in background pages.
+- Offline data is per replica (tab). A second tab opened offline while the first is still open gets a fresh replica and an empty board; a cold start (all tabs closed) reuses the pooled replica and works. Seeding a fresh replica from another replica's snapshot would fix it.
+- The service worker (`apps/web/public/sw.js`) is only registered in production builds; E2E runs on the built app, so it is active there. Cached assets are matched with `ignoreVary` (vite preview sends `Vary: Origin`).
 - E2E: to cut the sync connection while pages still load, use `context.routeWebSocket` (see `e2e/offline.spec.ts`), not `setOffline` (it leaves the socket open). Before reloading right after a change, wait for the IndexedDB outbox write.
 - The engine is the source of truth for semantics: add an `MR-xx` rule with tests before changing merge behaviour.

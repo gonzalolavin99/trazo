@@ -51,6 +51,10 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
+    files: ['apps/web/public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
     // packages/crdt is pure: no IO, no dependencies, no ambient nondeterminism.
     files: ['packages/crdt/src/**/*.ts'],
     ignores: ['packages/crdt/src/**/*.test.ts', 'packages/crdt/src/testing.ts'],
