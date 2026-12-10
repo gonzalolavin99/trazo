@@ -27,6 +27,7 @@ import { authorize } from '../boards';
 import type { Db } from '../db';
 import type { ConnectionRates } from '../limits';
 import { ConnectionCounter, DEFAULT_CONNECTION_RATES, TokenBucket, clientIp } from '../limits';
+import { Metrics } from '../metrics';
 import type { Rejection } from './room';
 import { Room, SERVER_REPLICA_ID } from './room';
 import { loadReplica, recordAck } from './store';
@@ -54,6 +55,8 @@ export interface SyncOptions {
   readonly maxConnectionsPerIp?: number;
   /** Behind a reverse proxy: the client IP is the first `X-Forwarded-For` entry. */
   readonly trustProxy?: boolean;
+  /** Where to count connections, ops, latencies and errors (PLAN §15.3). */
+  readonly metrics?: Metrics;
 }
 
 export interface GcOptions {
@@ -131,12 +134,14 @@ export class SyncServer {
       now: Date.now,
       maxConnectionsPerIp: 32,
       trustProxy: false,
+      metrics: new Metrics({ defaults: false }),
       ...options,
       gc: options.gc ?? DEFAULT_GC,
       rates: options.rates ?? DEFAULT_CONNECTION_RATES,
       allowedOrigins: new Set(options.allowedOrigins),
     };
     this.#perIp = new ConnectionCounter(this.#opts.maxConnectionsPerIp);
+    this.#opts.metrics.loadedBoards = () => this.#rooms.size;
     this.#wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.maxMessageBytes });
     this.#heartbeat = setInterval(() => {
       this.#beat();
@@ -167,6 +172,7 @@ export class SyncServer {
         tombstoneTtlMs: gc.tombstoneTtlMs,
       });
       if (result.purged.length > 0) {
+        this.#opts.metrics.purged.inc(result.purged.length);
         this.#broadcast(room, undefined, { type: 'purge', shapes: [...result.purged] });
       }
       if (result.purged.length > 0 || result.compactedOps > 0) {
@@ -201,6 +207,7 @@ export class SyncServer {
       }
       const ip = clientIp(req, this.#opts.trustProxy);
       if (this.#perIp.count(ip) >= this.#perIp.max) {
+        this.#opts.metrics.rateLimited.inc({ kind: 'ws_connections' });
         this.#opts.log.warn({ ip }, 'too many websocket connections from one address');
         socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\n\r\n');
         return;
@@ -246,6 +253,7 @@ export class SyncServer {
       limits: this.#newLimits(),
     };
     this.#connections.set(socket, conn);
+    this.#opts.metrics.connections.inc();
     const helloTimer = setTimeout(() => {
       this.#fail(conn, 'INVALID_MESSAGE', 'Expected hello');
     }, this.#opts.helloTimeoutMs);
@@ -295,6 +303,7 @@ export class SyncServer {
     socket.on('close', () => {
       clearTimeout(helloTimer);
       this.#connections.delete(socket);
+      this.#opts.metrics.connections.dec();
       this.#leave(conn);
     });
     socket.on('error', (error) => {
@@ -384,6 +393,7 @@ export class SyncServer {
         ...(snapshot ? { snapshot } : {}),
       });
       for (const ops of batchOps(missing)) this.#send(conn, { type: 'ops', ops });
+      this.#opts.metrics.opsOut.inc(missing.length);
     });
   }
 
@@ -400,7 +410,11 @@ export class SyncServer {
         const outcome = await room.run(async (): Promise<Rejection | undefined> => {
           const checked = room.validate(conn.replicaId, message.ops);
           if ('reject' in checked) return checked.reject;
-          await room.commit(this.#opts.db, checked.ops);
+          const took = await room.commit(this.#opts.db, checked.ops);
+          const metrics = this.#opts.metrics;
+          metrics.persist.observe(took.persist);
+          metrics.apply.observe(took.apply);
+          metrics.opsIn.inc(checked.ops.length);
           if (checked.ops.length > 0)
             this.#broadcast(room, conn, { type: 'ops', ops: checked.ops });
           this.#send(conn, { type: 'ack', vv: room.doc.vv });
@@ -493,6 +507,7 @@ export class SyncServer {
       const delay = bucket.take(n, now, rates.maxDelayMs);
       if (delay === undefined) {
         limits.refused = true;
+        this.#opts.metrics.rateLimited.inc({ kind: 'ws_messages' });
         this.#opts.log.warn(
           { board: conn.room?.boardId, replica: conn.replicaId },
           'connection over its rate limit',
@@ -560,15 +575,20 @@ export class SyncServer {
 
   #broadcast(room: Room<Connection>, except: Connection | undefined, message: ServerMessage): void {
     const frame = encodeMessage(message);
+    let sent = 0;
     for (const member of room.members) {
-      if (member !== except && member.socket.readyState === WebSocket.OPEN)
+      if (member !== except && member.socket.readyState === WebSocket.OPEN) {
         member.socket.send(frame);
+        sent++;
+      }
     }
+    if (message.type === 'ops') this.#opts.metrics.opsOut.inc(message.ops.length * sent);
   }
 
   /** Sends an error; non-retryable and connection-level errors close the socket. */
   #fail(conn: Connection, code: ErrorCode, message: string): void {
     const retryable = RETRYABLE.has(code);
+    this.#opts.metrics.syncErrors.inc({ code });
     this.#send(conn, { type: 'error', code, message, retryable });
     conn.socket.close(CLOSE_CODE[code] ?? 1008, code);
   }

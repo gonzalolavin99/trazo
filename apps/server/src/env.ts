@@ -61,6 +61,14 @@ const envSchema = z
     WS_MAX_CONNECTIONS_PER_IP: z.coerce.number().int().positive().default(32),
     /** Boards one client IP may create per hour. */
     BOARD_CREATES_PER_HOUR: z.coerce.number().positive().default(30),
+    /**
+     * Bearer token for `GET /metrics`. Unset: open in development, off in
+     * production. Letters, digits, `-` and `_`, at least 24 characters.
+     */
+    METRICS_TOKEN: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{24,128}$/, 'use 24–128 letters, digits, - or _')
+      .optional(),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.ALLOWED_ORIGINS.length > 0, {
     error: 'production needs ALLOWED_ORIGINS (the web app origins)',

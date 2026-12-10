@@ -14,6 +14,11 @@ const { app } = await createServer(
     logger: { level: env.LOG_LEVEL },
     trustProxy: env.TRUST_PROXY,
     hsts: env.NODE_ENV === 'production',
+    metricsAccess: env.METRICS_TOKEN
+      ? { token: env.METRICS_TOKEN }
+      : env.NODE_ENV === 'production'
+        ? 'off'
+        : 'open',
     boardCreation: env.RATE_LIMIT_ENABLED && {
       perSecond: env.BOARD_CREATES_PER_HOUR / 3600,
       burst: Math.max(1, Math.min(10, env.BOARD_CREATES_PER_HOUR)),

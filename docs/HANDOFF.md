@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-27 (see the status line at the top of `docs/PLAN.md`).
+Status as of TZ-33 (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -23,11 +23,11 @@ Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VIT
 
 ## Done
 
-TZ-01…27, TZ-29…31; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…27, TZ-29…31, TZ-33; TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- **Next**: TZ-33 (observability: `/metrics`, client error endpoint), TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
+- **Next**: TZ-34 (accessibility pass), TZ-35…38, then TZ-28 (README GIF and a final docs pass).
 
 ## Local setup and checks
 

@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from './http/app';
 import { buildApp } from './http/app';
+import { Metrics } from './metrics';
 import type { SyncOptions } from './sync/server';
 import { SyncServer } from './sync/server';
 
@@ -12,11 +13,15 @@ export interface TrazoServer {
 
 export async function createServer(
   deps: AppDeps,
-  syncOptions: Partial<Omit<SyncOptions, 'db' | 'log' | 'allowedOrigins' | 'trustProxy'>> = {},
+  syncOptions: Partial<
+    Omit<SyncOptions, 'db' | 'log' | 'allowedOrigins' | 'trustProxy' | 'metrics'>
+  > = {},
 ): Promise<TrazoServer> {
-  const app = await buildApp(deps);
+  const metrics = deps.metrics ?? new Metrics();
+  const app = await buildApp({ ...deps, metrics });
   const sync = new SyncServer({
     ...syncOptions,
+    metrics,
     db: deps.db,
     allowedOrigins: deps.env.ALLOWED_ORIGINS,
     trustProxy: deps.trustProxy ?? false,

@@ -32,6 +32,17 @@ describe('env', () => {
     ).toEqual(['https://app.test']);
   });
 
+  it('validates the metrics token', () => {
+    expect(loadEnv({ DATABASE_URL: 'postgres://h/db' }).METRICS_TOKEN).toBeUndefined();
+    const token = 'a'.repeat(24);
+    expect(loadEnv({ DATABASE_URL: 'postgres://h/db', METRICS_TOKEN: token }).METRICS_TOKEN).toBe(
+      token,
+    );
+    expect(() => loadEnv({ DATABASE_URL: 'postgres://h/db', METRICS_TOKEN: 'short' })).toThrow(
+      /METRICS_TOKEN/,
+    );
+  });
+
   it('parses TLS and boot flags', () => {
     const env = loadEnv({
       DATABASE_URL: 'postgres://u:p@h/db',

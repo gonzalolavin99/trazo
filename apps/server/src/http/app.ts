@@ -2,6 +2,7 @@
  * HTTP API (docs/PLAN.md §7.1, §7.4): board creation and token checks, health.
  * The WebSocket endpoint is attached to the same server in TZ-13.
  */
+import { timingSafeEqual } from 'node:crypto';
 import cors from '@fastify/cors';
 import type { FastifyInstance, FastifyServerOptions } from 'fastify';
 import Fastify from 'fastify';
@@ -12,6 +13,7 @@ import type { Db } from '../db';
 import type { Env } from '../env';
 import type { Rate } from '../limits';
 import { KeyedLimiter } from '../limits';
+import type { Metrics } from '../metrics';
 
 export interface AppDeps {
   readonly db: Db;
@@ -23,6 +25,31 @@ export interface AppDeps {
   readonly boardCreation?: Rate | false;
   /** Send `Strict-Transport-Security` (only behind HTTPS, i.e. in production). */
   readonly hsts?: boolean;
+  readonly metrics?: Metrics;
+  /**
+   * Who may read `GET /metrics`: everyone (`open`, development), holders of a
+   * bearer token, or nobody (`off`: the route does not exist).
+   */
+  readonly metricsAccess?: 'open' | 'off' | { readonly token: string };
+  /** Client error reports accepted per IP (PLAN §15.3); `false` turns the limit off. */
+  readonly clientErrors?: Rate | false;
+}
+
+/** 20 reports per minute per IP. */
+export const DEFAULT_CLIENT_ERRORS: Rate = { perSecond: 20 / 60, burst: 20 };
+
+/** What a web client reports when it hits an uncaught error. */
+const clientErrorBody = z.strictObject({
+  message: z.string().max(1000),
+  stack: z.string().max(8000).optional(),
+  url: z.string().max(2000).optional(),
+  release: z.string().max(64).optional(),
+  userAgent: z.string().max(512).optional(),
+});
+
+/** Tokens travel in URL fragments (`#edit=…`); keep them out of the logs. */
+export function scrubTokens(text: string): string {
+  return text.replace(/#(edit|view)=[A-Za-z0-9_-]+/g, '#$1=…');
 }
 
 /** 30 boards per hour per IP, 10 at once. */
@@ -43,6 +70,14 @@ export function shareLinks(webUrl: string, boardId: string, editToken: string, v
   return { editUrl: `${base}#edit=${editToken}`, viewUrl: `${base}#view=${viewToken}` };
 }
 
+/** Constant-time comparison of a presented token with the expected one. */
+function tokenEquals(presented: string | undefined, expected: string): boolean {
+  if (presented === undefined) return false;
+  const a = Buffer.from(presented);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 function bearer(header: string | undefined): string | undefined {
   const match = header?.match(/^Bearer ([A-Za-z0-9_-]{1,128})$/);
   return match?.[1];
@@ -55,7 +90,11 @@ export async function buildApp({
   trustProxy = false,
   boardCreation = DEFAULT_BOARD_CREATION,
   hsts = false,
+  metrics,
+  metricsAccess = 'open',
+  clientErrors = DEFAULT_CLIENT_ERRORS,
 }: AppDeps): Promise<FastifyInstance> {
+  const errorReports = clientErrors ? new KeyedLimiter(clientErrors) : undefined;
   const creations = boardCreation ? new KeyedLimiter(boardCreation) : undefined;
   const app = Fastify({
     logger:
@@ -114,8 +153,45 @@ export async function buildApp({
     }
   });
 
+  if (metrics && metricsAccess !== 'off') {
+    const token = typeof metricsAccess === 'object' ? metricsAccess.token : undefined;
+    app.get('/metrics', async (req, reply) => {
+      if (token !== undefined && !tokenEquals(bearer(req.headers.authorization), token)) {
+        return reply.code(401).send(errorBody('BAD_TOKEN', 'Missing or invalid bearer token'));
+      }
+      return reply
+        .header('Content-Type', metrics.registry.contentType)
+        .send(await metrics.registry.metrics());
+    });
+  }
+
+  app.post('/api/client-errors', async (req, reply) => {
+    if (errorReports && !errorReports.take(req.ip, Date.now())) {
+      metrics?.rateLimited.inc({ kind: 'client_errors' });
+      return reply.code(429).send(errorBody('RATE_LIMIT', 'Too many error reports'));
+    }
+    const body = clientErrorBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send(errorBody('BAD_REQUEST', 'Invalid report'));
+    const { message, stack, url, release, userAgent } = body.data;
+    metrics?.clientErrors.inc();
+    req.log.warn(
+      {
+        clientError: {
+          message: scrubTokens(message),
+          ...(stack === undefined ? {} : { stack: scrubTokens(stack) }),
+          ...(url === undefined ? {} : { url: scrubTokens(url) }),
+          ...(release === undefined ? {} : { release }),
+          ...(userAgent === undefined ? {} : { userAgent }),
+        },
+      },
+      'client error',
+    );
+    return reply.code(204).send();
+  });
+
   app.post('/api/boards', async (req, reply) => {
     if (creations && !creations.take(req.ip, Date.now())) {
+      metrics?.rateLimited.inc({ kind: 'board_create' });
       req.log.warn({ ip: req.ip }, 'board creation rate limit');
       return reply
         .code(429)

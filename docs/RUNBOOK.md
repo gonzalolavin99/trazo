@@ -28,6 +28,7 @@ browser ──https──> Vercel (static web, apps/web)
 | `GC_REPLICA_TTL_DAYS` / `GC_TOMBSTONE_TTL_DAYS` / `GC_INTERVAL_MINUTES` | 30 / 7 / 60 (defaults) | When a replica counts as dead; how old a delete must be; how often loaded boards are collected |
 | `RATE_LIMIT_ENABLED`                                                    | `true` (default)       | Per-connection and per-IP limits (docs/PROTOCOL.md § Limits)                                   |
 | `WS_MAX_CONNECTIONS_PER_IP` / `BOARD_CREATES_PER_HOUR`                  | 32 / 30 (defaults)     | Concurrent sockets and board creations allowed per client IP                                   |
+| `METRICS_TOKEN`                                                         | optional secret        | Bearer token for `GET /metrics`; unset in production means `/metrics` is off                   |
 
 ## Operations
 
@@ -37,4 +38,7 @@ browser ──https──> Vercel (static web, apps/web)
 - **Backups**: Supabase daily backups (paid plans add PITR). Manual dump: `pg_dump "$DATABASE_URL" -Fc > trazo.dump`.
 - **GC**: logged as `gc` with `purged` / `compacted` counts. If a GC bug is suspected, set `GC_ENABLED=false` and restart: nothing else depends on it, and purged shapes stay purged (they were already deleted).
 - **Rate limits**: hits are logged as `connection over its rate limit` (WebSocket), `too many websocket connections from one address` and `board creation rate limit` (HTTP). Behind a proxy the client IP comes from `X-Forwarded-For` (`TRUST_PROXY=true`), which a client can prepend to: the per-IP limits are a brake on accidents and casual abuse, not a defence against a determined attacker.
+- **Metrics** (`GET /metrics`, Prometheus text): `trazo_ws_connections`, `trazo_boards_loaded`, `trazo_ops_received_total` / `trazo_ops_sent_total` (ops/s with `rate()`), `trazo_persist_seconds` and `trazo_apply_seconds` (histograms), `trazo_gc_purged_shapes_total`, `trazo_rate_limited_total{kind}`, `trazo_sync_errors_total{code}`, `trazo_client_errors_total`, plus Node process metrics (`trazo_process_*`, `trazo_nodejs_*`). In production set `METRICS_TOKEN` (24+ chars of `A-Z a-z 0-9 - _`) in Render to turn it on, and scrape with `Authorization: Bearer <token>`.
+  - Alerts (PLAN §15.3): `/readyz` failing for 2 min (Render's health check restarts the service); persist p95 over 200 ms: `histogram_quantile(0.95, rate(trazo_persist_seconds_bucket[5m])) > 0.2`; error rate over 1 %: `rate(trazo_sync_errors_total[5m]) / rate(trazo_ops_received_total[5m]) > 0.01`.
+- **Client errors**: uncaught errors in the web app are posted to `POST /api/client-errors` and logged as `client error` with message, stack, page URL (without the `#` fragment, so no token), release (commit) and user agent; at most 5 per page load and 20 per minute per IP.
 - **Rotating the DB password**: reset it in Supabase, update `DATABASE_URL` in Render; the service restarts.

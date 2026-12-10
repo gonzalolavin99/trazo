@@ -176,14 +176,19 @@ export class Room<M extends Member = Member> {
   }
 
   /** Persists then applies validated ops. Call inside `run`. */
-  async commit(db: Db, ops: readonly Op[]): Promise<void> {
+  /** Persists then applies validated ops; returns how long each step took, in seconds. */
+  async commit(db: Db, ops: readonly Op[]): Promise<{ persist: number; apply: number }> {
+    const started = performance.now();
     await insertOps(db, this.boardId, ops);
+    const persisted = performance.now();
     const result = this.doc.applyRemote(ops);
+    const applied = performance.now();
     if (result.buffered > 0) {
       // Validation guarantees readiness; anything else is a bug worth crashing loudly on.
       throw new Error(`Invariant violated: ${result.buffered} ops buffered on the server`);
     }
     if (vvSize(this.doc.vv) - this.#snapshotSize >= this.snapshotEvery) await this.snapshot(db);
+    return { persist: (persisted - started) / 1000, apply: (applied - persisted) / 1000 };
   }
 
   /** Persists a snapshot of the current state. Call inside `run`. */
