@@ -123,6 +123,23 @@ describe('SyncClient', () => {
     expect(socket.last('ops')?.ops).toHaveLength(1);
   });
 
+  it('holds own ops that may depend on another replica’s ops until the server has them', () => {
+    // Seeded from another tab's copy (seedDoc): that tab's sticky is not on the server yet.
+    const other = new Doc({ replicaId: 'tab1', random: seededRandom(3) });
+    const sticky = other.create('sticky', {});
+    const doc = Doc.fromSnapshot(other.snapshot(), { replicaId: 'me', random: seededRandom(1) });
+    doc.set(sticky, 'x', 10); // depends on tab1's create
+    const socket = setup(doc);
+    socket.open();
+    socket.receive(welcome({}));
+    vi.advanceTimersByTime(100);
+    expect(socket.last('ops')).toBeUndefined(); // the server would refuse it
+    expect(client.status).toEqual({ kind: 'online', pending: 1 });
+    // tab1 syncs; the server relays its op to us; now ours can go.
+    socket.receive({ type: 'ops', ops: other.opsSince({}) });
+    expect(socket.last('ops')?.ops.map((o: Op) => o.id.r)).toEqual(['me']);
+  });
+
   it('applies remote ops', () => {
     const socket = setup();
     socket.open();

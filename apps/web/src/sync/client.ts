@@ -56,6 +56,8 @@ export class SyncClient {
   #attempt = 0;
   /** What the server has durably stored (from welcome and acks). */
   #serverVv: VersionVector = {};
+  /** What the server holds of other replicas: its vv at welcome and acks, plus ops it sent. */
+  #heard: VersionVector = {};
   #status: SyncStatus = { kind: 'connecting', pending: 0 };
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -95,7 +97,7 @@ export class SyncClient {
   /** Own ops the server has not acknowledged (offered for download on TOO_FAR_BEHIND). */
   unsentOps(): Op[] {
     try {
-      return this.#doc.opsSince(this.#serverVv).filter((op) => op.id.r === this.#doc.replicaId);
+      return this.#ownSince(this.#serverVv);
     } catch (error) {
       if (error instanceof TooFarBehindError) return [];
       throw error;
@@ -198,15 +200,23 @@ export class SyncClient {
         this.#attempt = 0;
         if (message.snapshot) this.#rebase(message.snapshot, message.vv);
         this.#serverVv = message.vv;
+        this.#heard = message.vv;
         this.#welcomed = true;
         this.#online();
         this.#flush();
         break;
-      case 'ops':
+      case 'ops': {
         this.#doc.applyRemote(message.ops);
+        const top: Record<string, number> = {};
+        for (const op of message.ops) top[op.id.r] = Math.max(top[op.id.r] ?? 0, op.id.c);
+        this.#heard = vvMerge(this.#heard, top);
+        // Own ops may have been waiting for these (a seeded replica, see #flush).
+        if (this.pending > 0) this.#flush();
         break;
+      }
       case 'ack':
         this.#serverVv = vvMerge(this.#serverVv, message.vv);
+        this.#heard = vvMerge(this.#heard, message.vv);
         this.#inFlight = false;
         this.#online();
         if (this.pending > 0) this.#flush();
@@ -233,11 +243,20 @@ export class SyncClient {
     });
   }
 
+  /**
+   * Own ops after `vv`. Only this replica's range is asked for: a doc seeded
+   * from another tab's copy has no log of that tab's ops (Doc.fromSnapshot).
+   */
+  #ownSince(vv: VersionVector): Op[] {
+    const me = this.#doc.replicaId;
+    return this.#doc.opsSince({ ...this.#doc.vv, [me]: vvGet(vv, me) });
+  }
+
   /** Replaces the doc with the server's snapshot, keeping local ops it lacks. */
   #rebase(snapshot: DocSnapshot, serverVv: VersionVector): void {
     let local: Op[] = [];
     try {
-      local = this.#doc.opsSince(serverVv).filter((op) => op.id.r === this.#doc.replicaId);
+      local = this.#ownSince(serverVv);
     } catch (error) {
       if (!(error instanceof TooFarBehindError)) throw error;
     }
@@ -271,10 +290,14 @@ export class SyncClient {
 
   #flush(): void {
     if (!this.#welcomed || this.#inFlight || this.#socket?.readyState !== OPEN) return;
+    // A replica seeded from another tab's copy (seedDoc) may hold that tab's
+    // unsent ops; its own ops can depend on them, and the server refuses ops
+    // that reference what it has not got. Wait until the server has them.
+    for (const [r, c] of Object.entries(this.#doc.vv)) {
+      if (r !== this.#doc.replicaId && c > vvGet(this.#heard, r)) return;
+    }
     // One message at a time, within the protocol's count and byte limits.
-    const own = batchOps(
-      this.#doc.opsSince(this.#serverVv).filter((op) => op.id.r === this.#doc.replicaId),
-    )[0];
+    const own = batchOps(this.#ownSince(this.#serverVv))[0];
     if (!own) return;
     this.#inFlight = true;
     this.#send({ type: 'ops', ops: own });
