@@ -7,7 +7,7 @@ import type { TrazoServer } from '../src/server';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 const ORIGIN = 'http://localhost:5173';
 let t: TestDb;
@@ -48,6 +48,7 @@ async function newBoard() {
 }
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
   await start();
 });
@@ -55,11 +56,12 @@ afterEach(() => {
   for (const c of clients.splice(0)) c.close();
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await server.app.close();
   await t.drop();
 });
 
-describe('handshake', () => {
+describe.skipIf(!hasTestDb)('handshake', () => {
   it('welcomes an editor with the server version vector and role', async () => {
     const b = await newBoard();
     const { welcome } = await join('alice', b.edit);
@@ -152,7 +154,7 @@ describe('handshake', () => {
   });
 });
 
-describe('sync', () => {
+describe.skipIf(!hasTestDb)('sync', () => {
   it('persists, acks and broadcasts ops; both clients converge', async () => {
     const b = await newBoard();
     const { c: alice } = await join('alice', b.edit);
@@ -286,7 +288,7 @@ describe('sync', () => {
   });
 });
 
-describe('validation of ops', () => {
+describe.skipIf(!hasTestDb)('validation of ops', () => {
   async function rejected(build: (alice: TestClient) => Op[], code = 'INVALID_OP') {
     const b = await newBoard();
     const { c: alice } = await join('alice', b.edit);
@@ -384,7 +386,7 @@ describe('validation of ops', () => {
   });
 });
 
-describe('presence', () => {
+describe.skipIf(!hasTestDb)('presence', () => {
   it('relays presence to the other members and announces leaves', async () => {
     const b = await newBoard();
     const { c: alice } = await join('alice', b.edit);
@@ -406,7 +408,7 @@ describe('presence', () => {
   });
 });
 
-describe('liveness', () => {
+describe.skipIf(!hasTestDb)('liveness', () => {
   it('terminates peers that stop answering pings and evicts idle rooms', async () => {
     await server.app.close();
     await start({ heartbeatMs: 30, roomIdleMs: 20 });

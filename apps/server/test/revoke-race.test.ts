@@ -9,7 +9,7 @@ import type { TrazoServer } from '../src/server';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 /** Runs between the token check and joining the room (see SyncServer.#hello). */
 let midHello: (() => Promise<void>) | undefined;
@@ -32,6 +32,7 @@ let server: TrazoServer;
 let url: string;
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
   server = await createServer(
     { db: t.db, env: { ALLOWED_ORIGINS: [ORIGIN], PUBLIC_WEB_URL: ORIGIN } },
@@ -41,11 +42,12 @@ beforeAll(async () => {
   url = `ws://127.0.0.1:${String((server.app.server.address() as AddressInfo).port)}/ws`;
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await server.app.close();
   await t.drop();
 });
 
-describe('revoking while a hello is in flight', () => {
+describe.skipIf(!hasTestDb)('revoking while a hello is in flight', () => {
   it.each([
     ['links changed', 'BAD_TOKEN', 4001],
     ['board deleted', 'BOARD_NOT_FOUND', 4004],

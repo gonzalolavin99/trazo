@@ -8,16 +8,18 @@ import { Metrics } from '../src/metrics';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 const ORIGIN = 'http://localhost:5173';
 const env = { ALLOWED_ORIGINS: [ORIGIN], PUBLIC_WEB_URL: ORIGIN };
 let t: TestDb;
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await t.drop();
 });
 
@@ -27,7 +29,7 @@ function metric(text: string, line: string): number | undefined {
   return found === undefined ? undefined : Number(found.slice(line.length + 1));
 }
 
-describe('GET /metrics', () => {
+describe.skipIf(!hasTestDb)('GET /metrics', () => {
   it('counts connections, boards, ops and latencies of the sync path', async () => {
     const server = await createServer({ db: t.db, env }, { gc: false });
     await server.app.listen({ host: '127.0.0.1', port: 0 });
@@ -90,7 +92,7 @@ describe('GET /metrics', () => {
   });
 });
 
-describe('POST /api/client-errors', () => {
+describe.skipIf(!hasTestDb)('POST /api/client-errors', () => {
   it('logs reports without tokens, counts them and limits them per address', async () => {
     const lines: string[] = [];
     const stream = new Writable({

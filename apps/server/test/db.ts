@@ -7,7 +7,19 @@ import pg from 'pg';
 import type { Db } from '../src/db';
 import { createDb, migrateToLatest } from '../src/db';
 
-export const ADMIN_URL = process.env.DATABASE_URL ?? 'postgres://trazo:trazo@localhost:5432/trazo';
+/**
+ * The Postgres the integration tests create their databases on, from the
+ * environment: TEST_DATABASE_URL, else DATABASE_URL (CI sets it). With
+ * neither, the tests that need a database are skipped (`hasTestDb`), so
+ * `npm test` passes on a machine without Postgres.
+ */
+export const TEST_DATABASE_URL =
+  process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || undefined;
+
+/** Whether a test database is configured: guard DB tests with `describe.skipIf(!hasTestDb)`. */
+export const hasTestDb = TEST_DATABASE_URL !== undefined;
+
+const ADMIN_URL = TEST_DATABASE_URL ?? '';
 
 export interface TestDb {
   readonly db: Db;
@@ -16,6 +28,7 @@ export interface TestDb {
 }
 
 export async function createTestDb(options: { migrate?: boolean } = {}): Promise<TestDb> {
+  if (!hasTestDb) throw new Error('No test database: set TEST_DATABASE_URL or DATABASE_URL');
   const name = `trazo_test_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
