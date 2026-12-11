@@ -8,6 +8,11 @@ export type Role = 'edit' | 'view';
 export interface Access {
   readonly role: Role;
   readonly token: string;
+  /**
+   * A view token kept next to an edit one: if the edit link was changed (the
+   * token is refused), the view link the person opened still works.
+   */
+  readonly fallback?: { readonly role: 'view'; readonly token: string };
 }
 
 const key = (boardId: string) => `trazo:access:${boardId}`;
@@ -31,12 +36,16 @@ export function resolveAccess(
   const fromUrl = parseFragment(location.hash);
   if (fromUrl) {
     const stored = loadAccess(boardId, storage);
-    // Never downgrade an edit token we already have to a view token.
-    if (!(stored?.role === 'edit' && fromUrl.role === 'view'))
-      storage.setItem(key(boardId), JSON.stringify(fromUrl));
+    // Never downgrade an edit token we already have to a view token, but keep
+    // the view token in case the edit one was revoked. A new edit link (after
+    // the links were changed) replaces the stored one.
+    const access: Access =
+      stored?.role === 'edit' && fromUrl.role === 'view'
+        ? { role: 'edit', token: stored.token, fallback: { role: 'view', token: fromUrl.token } }
+        : fromUrl;
+    storage.setItem(key(boardId), JSON.stringify(access));
     history.replaceState(null, '', location.pathname + location.search);
-    // A new edit link (after the links were changed) replaces the stored one.
-    return stored?.role === 'edit' && fromUrl.role === 'view' ? stored : fromUrl;
+    return access;
   }
   return loadAccess(boardId, storage);
 }
@@ -45,10 +54,13 @@ function loadAccess(boardId: string, storage: Storage): Access | undefined {
   try {
     const parsed: unknown = JSON.parse(storage.getItem(key(boardId)) ?? 'null');
     if (typeof parsed !== 'object' || parsed === null) return undefined;
-    const { role, token } = parsed as Record<string, unknown>;
-    return (role === 'edit' || role === 'view') && typeof token === 'string' && TOKEN.test(token)
-      ? { role, token }
-      : undefined;
+    const { role, token, fallback } = parsed as Record<string, unknown>;
+    if (!((role === 'edit' || role === 'view') && typeof token === 'string' && TOKEN.test(token)))
+      return undefined;
+    const view = (fallback as Record<string, unknown> | undefined)?.token;
+    return role === 'edit' && typeof view === 'string' && TOKEN.test(view)
+      ? { role, token, fallback: { role: 'view', token: view } }
+      : { role, token };
   } catch {
     return undefined;
   }

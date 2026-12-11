@@ -50,7 +50,7 @@ function targetOf(el: EventTarget | null): Target {
 }
 
 export function BoardPage({ boardId }: { readonly boardId: string }) {
-  const access = useMemo(() => resolveAccess(boardId, location, localStorage), [boardId]);
+  const [access, setAccess] = useState(() => resolveAccess(boardId, location, localStorage));
   const identity = useMemo(() => loadIdentity(localStorage, cryptoRandom), []);
   const { store, status, live, recovery } = useSync({
     url: syncUrl(location, import.meta.env.VITE_SYNC_URL as string | undefined),
@@ -60,6 +60,14 @@ export function BoardPage({ boardId }: { readonly boardId: string }) {
     newReplicaId,
     random: cryptoRandom,
   });
+  // The stored edit link was revoked (its links were changed) but this device
+  // also holds a view link: carry on with that one.
+  // (Updating state while rendering is React's pattern for state derived from a change.)
+  if (status.kind === 'error' && status.code === 'BAD_TOKEN' && access?.fallback) {
+    const fallback = access.fallback;
+    storeAccess(boardId, fallback, localStorage);
+    setAccess(fallback);
+  }
   if (!access) {
     return (
       <p className="board-message" role="alert">

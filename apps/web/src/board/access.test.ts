@@ -66,10 +66,10 @@ describe('access tokens', () => {
     history.replaceState(null, '', '/b/board_123#edit=E');
     resolveAccess('board_123', location, localStorage);
     history.replaceState(null, '', '/b/board_123#view=V');
-    expect(resolveAccess('board_123', location, localStorage)).toEqual({
-      role: 'edit',
-      token: 'E',
-    });
+    // …but keeps the view token, in case the edit link was changed since.
+    const expected = { role: 'edit', token: 'E', fallback: { role: 'view', token: 'V' } };
+    expect(resolveAccess('board_123', location, localStorage)).toEqual(expected);
+    expect(resolveAccess('board_123', location, localStorage)).toEqual(expected); // stored
   });
 
   it('ignores corrupted storage', () => {

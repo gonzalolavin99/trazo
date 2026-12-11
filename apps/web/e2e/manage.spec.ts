@@ -38,9 +38,20 @@ test('share links, change them and delete the board', async ({ page, browser }) 
   await expect(shapes(page)).toHaveCount(1);
   const fresh = await page.evaluate((id) => {
     const raw = localStorage.getItem(`trazo:links:${id}`);
-    return raw ? (JSON.parse(raw) as { editUrl: string }) : null;
+    return raw ? (JSON.parse(raw) as { editUrl: string; viewUrl: string }) : null;
   }, links.id);
   expect(fresh?.editUrl).not.toContain(links.editUrl.split('#')[1] ?? '');
+  // Bob still holds the old (revoked) edit token; given the new view link, he gets in with it.
+  const view = new URL(fresh?.viewUrl ?? '');
+  const bobTab = await bob.context().newPage(); // a link from a chat opens a new tab
+  await bobTab.goto(view.pathname + view.hash);
+  await expectOnline(bobTab);
+  await expect(shapes(bobTab)).toHaveCount(1);
+  await expect(bobTab.getByRole('toolbar', { name: 'Tools' }).getByRole('button')).toHaveText([
+    'Select',
+    'Hand',
+  ]);
+
   const bob2 = await person(
     browser,
     new URL(fresh?.editUrl ?? '').pathname + new URL(fresh?.editUrl ?? '').hash,
