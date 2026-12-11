@@ -51,7 +51,8 @@ export function renderNotes(commits, { version, date, repoUrl }) {
   let listed = breaking.length;
   for (const title of titles) {
     const types = SECTIONS.filter(([, t]) => t === title).map(([type]) => type);
-    const items = parsed.filter((c) => types.includes(c.type));
+    // Breaking changes are listed once, in their own section.
+    const items = parsed.filter((c) => types.includes(c.type) && !c.breaking);
     if (items.length > 0) out.push(`### ${title}`, '', ...items.map(line), '');
     listed += items.length;
   }

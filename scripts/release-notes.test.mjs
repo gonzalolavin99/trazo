@@ -18,7 +18,7 @@ describe('release notes', () => {
     expect(parseCommit(c('Merge branch main'))).toBeNull();
   });
 
-  it('groups by type, breaking changes first, and leaves out chores', () => {
+  it('groups by type, lists breaking changes once and first, and leaves out chores', () => {
     const notes = renderNotes(
       [
         c('feat(server): metrics', '', '1'.repeat(40)),
@@ -44,10 +44,6 @@ describe('release notes', () => {
         '### Fixes',
         '',
         '- limits ([2222222](https://github.com/o/r/commit/2222222222222222222222222222222222222222))',
-        '',
-        '### Performance',
-        '',
-        '- **crdt:** new snapshot format ([4444444](https://github.com/o/r/commit/4444444444444444444444444444444444444444))',
         '',
         '### Build and CI',
         '',
