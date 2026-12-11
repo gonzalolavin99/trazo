@@ -22,7 +22,9 @@ Status: backlog done and deployed to production (see the status line at the top 
 ## Pending on the owner's side
 
 1. Push the first release tag from their machine (this environment cannot push tags): `git tag -a v0.10.0 -m v0.10.0 && git push origin v0.10.0`.
-2. Optional: rotate the database password (it went through the chat) and update `DATABASE_URL` in Render; set `METRICS_TOKEN` in Render to turn on `/metrics`.
+2. Optional: rotate the database password (it went through the chat) in Supabase and update `DATABASE_URL` in Render.
+
+`METRICS_TOKEN` is set in Render, so `/metrics` is on (scrape with `Authorization: Bearer <token>`; the value is in the Render dashboard).
 
 ## Done
 
@@ -30,7 +32,7 @@ TZ-01…38 (the whole §13 backlog, TZ-32 included: deployed). Merge rules MR-01
 
 ## Next, in order
 
-- The backlog is done, plus Spanish UI, Fugue text (protocol 2) and the fixes from a code review of the whole session. What remains: choosing `TRUST_PROXY_HOPS` (RUNBOOK; the logs only show the resolved IP, which with the left-most entry is correct for the owner's requests); the first release tag (owner chooses the version, CONTRIBUTING § Releases); then the "Later ideas" of PLAN §13 (e.g. Fugue-style text, a compact wire format, horizontal scaling per ADR 0004).
+- The backlog is done, plus Spanish UI, Fugue text (protocol 2) and the fixes from a code review of the whole session. What remains: `TRUST_PROXY_HOPS` stays unset on purpose (RUNBOOK § Rate limits: Render does not document how it builds `X-Forwarded-For`, and a wrong count would put every user behind one IP); the first release tag (owner side); then the "Later ideas" of PLAN §13 (e.g. a compact wire format, horizontal scaling per ADR 0004).
 
 ## Local setup and checks
 
