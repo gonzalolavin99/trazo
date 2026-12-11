@@ -127,6 +127,9 @@ export class SyncServer {
   readonly #gcTimer: NodeJS.Timeout | undefined;
   readonly #retentionTimer: NodeJS.Timeout | undefined;
   readonly #connections = new Map<WebSocket, Connection>();
+  /** Bumped when a board's links change or it is deleted: a hello that began before is refused. */
+  readonly #generation = new Map<string, number>();
+  readonly #deleted = new Set<string>();
   readonly #perIp: ConnectionCounter;
   readonly #opts: Required<Omit<SyncOptions, 'allowedOrigins' | 'gc' | 'rates' | 'retention'>> & {
     allowedOrigins: ReadonlySet<string>;
@@ -194,6 +197,9 @@ export class SyncServer {
    * that was deleted (`BOARD_NOT_FOUND`, and the board leaves memory).
    */
   async revoke(boardId: string, code: 'BAD_TOKEN' | 'BOARD_NOT_FOUND'): Promise<void> {
+    // First, so that hellos already past their token check cannot join afterwards.
+    this.#generation.set(boardId, (this.#generation.get(boardId) ?? 0) + 1);
+    if (code === 'BOARD_NOT_FOUND') this.#deleted.add(boardId);
     const loading = this.#rooms.get(boardId);
     if (!loading) return;
     const room = await loading.catch(() => undefined);
@@ -375,8 +381,9 @@ export class SyncServer {
       this.#fail(conn, 'INVALID_MESSAGE', 'Reserved replica id');
       return;
     }
+    const generation = this.#generation.get(hello.board) ?? 0;
     const auth = await authorize(this.#opts.db, hello.board, hello.token);
-    if (auth.status === 'not_found') {
+    if (auth.status === 'not_found' || this.#deleted.has(hello.board)) {
       this.#fail(conn, 'BOARD_NOT_FOUND', 'Board not found');
       return;
     }
@@ -421,6 +428,18 @@ export class SyncServer {
     });
 
     await room.run(() => {
+      // The links changed (or the board was deleted) while this hello was in flight.
+      if ((this.#generation.get(room.boardId) ?? 0) !== generation) {
+        const deleted = this.#deleted.has(room.boardId);
+        this.#fail(
+          conn,
+          deleted ? 'BOARD_NOT_FOUND' : 'BAD_TOKEN',
+          deleted ? 'This board was deleted' : 'The links of this board were changed',
+        );
+        if (deleted) this.#rooms.delete(room.boardId);
+        else if (room.members.size === 0) this.#scheduleEviction(room.boardId);
+        return;
+      }
       room.members.add(conn);
       // Ops older than the room's snapshot are not in memory: such clients get
       // the snapshot instead and rebase their unsent ops on it (PROTOCOL.md).
