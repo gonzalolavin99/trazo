@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from './index';
 import { Simulation, arbActions } from './index';
 
-/** `FUZZ_RUNS=5000 pnpm test:fuzz` for the nightly job; reproduce with `FC_SEED` + `FC_PATH`. */
+/** `npm run test:fuzz` for the nightly job; reproduce with `FC_SEED` + `FC_PATH`. */
 const RUNS = Number(process.env.FUZZ_RUNS ?? 200);
 const seedFromEnv = process.env.FC_SEED === undefined ? {} : { seed: Number(process.env.FC_SEED) };
 const pathFromEnv = process.env.FC_PATH === undefined ? {} : { path: process.env.FC_PATH };

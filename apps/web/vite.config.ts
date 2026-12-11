@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-/** In development the API and WebSocket are proxied to the local server (pnpm dev). */
+/** In development the API and WebSocket are proxied to the local server (npm run dev). */
 const SERVER = process.env.TRAZO_SERVER_URL ?? 'http://127.0.0.1:8787';
 
 /** Build id sent with client error reports: the commit on Vercel, `dev` locally. */

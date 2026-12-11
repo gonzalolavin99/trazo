@@ -1,6 +1,6 @@
 /**
  * Records the README demo (TZ-28): two people on one board, side by side.
- * `pnpm demo` writes frames to demo/frames/ and turns them into docs/demo.gif
+ * `npm run demo -w @trazo/web` writes frames to demo/frames/ and turns them into docs/demo.gif
  * with ffmpeg. Not part of the test suites.
  */
 import { mkdirSync, rmSync } from 'node:fs';

@@ -2,10 +2,13 @@
   "name": "trazo",
   "version": "0.0.0",
   "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "description": "Real-time collaborative whiteboard on a hand-written CRDT engine",
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22.12"
   },
@@ -13,18 +16,18 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm -r --parallel typecheck",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:fuzz": "FUZZ_RUNS=5000 vitest run --project sim",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "dev": "pnpm --parallel --filter @trazo/server --filter @trazo/web dev",
-    "db:migrate": "pnpm --filter @trazo/server db:migrate",
-    "build": "pnpm --filter @trazo/web build",
-    "test:e2e": "pnpm --filter @trazo/web e2e",
-    "bench": "pnpm --filter @trazo/bench bench",
-    "bench:render": "pnpm --filter @trazo/web bench",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
+    "dev": "npm run dev -w @trazo/server & npm run dev -w @trazo/web",
+    "db:migrate": "npm run db:migrate -w @trazo/server",
+    "build": "npm run build -w @trazo/web",
+    "test:e2e": "npm run e2e -w @trazo/web",
+    "bench": "npm run bench -w @trazo/bench --",
+    "bench:render": "npm run bench -w @trazo/web",
     "release:notes": "node scripts/release-notes.mjs"
   },
   "devDependencies": {

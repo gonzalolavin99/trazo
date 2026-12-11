@@ -17,15 +17,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache: npm
+      - run: npm ci
       # On failure the log prints the seed and path: rerun locally with
-      # FC_SEED=<seed> FC_PATH=<path> pnpm test:fuzz
-      - run: pnpm test:fuzz
+      # FC_SEED=<seed> FC_PATH=<path> npm run test:fuzz
+      - run: npm run test:fuzz
 
   mutation:
     name: Mutation testing (crdt)
@@ -33,14 +32,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache: npm
+      - run: npm ci
       - name: Stryker (fails under a 70 % score)
-        run: pnpm --filter @trazo/crdt mutation
+        run: npm run mutation -w @trazo/crdt
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
