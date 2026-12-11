@@ -2,10 +2,10 @@
 #   docker build -f infra/server.Dockerfile -t trazo-server .
 FROM node:22-alpine AS build
 WORKDIR /app
-RUN corepack enable
 COPY . .
-RUN pnpm install --frozen-lockfile --filter "@trazo/server..." \
- && pnpm --filter @trazo/server build
+# Only the server and the workspaces it uses; the web app's tooling is not needed here.
+RUN npm ci --no-audit --no-fund --workspace @trazo/server \
+ && npm run build --workspace @trazo/server
 
 # The build is a single self-contained bundle: no node_modules in the runtime image.
 FROM node:22-alpine

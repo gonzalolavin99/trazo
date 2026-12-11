@@ -2,7 +2,7 @@
  * End-to-end tests (TZ-26, PLAN §11): the real web app and sync server, with
  * several browser contexts standing for several people.
  *
- * `pnpm test:e2e` starts both on their own ports (8788 and 5174) against
+ * `npm run test:e2e` starts both on their own ports (8788 and 5174) against
  * DATABASE_URL (default: the local development database) and runs the specs
  * in apps/web/e2e/.
  */
@@ -29,14 +29,14 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', testDir: './e2e', use: { ...devices['Desktop Chrome'] } },
-    // Benchmarks (TZ-27) run on their own: `pnpm bench:render`.
+    // Benchmarks (TZ-27) run on their own: `npm run bench:render`.
     { name: 'bench', testDir: './bench', use: { ...devices['Desktop Chrome'] } },
-    // The README demo (TZ-28): `pnpm demo`.
+    // The README demo (TZ-28): `npm run demo -w @trazo/web`.
     { name: 'demo', testDir: './demo', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: [
     {
-      command: 'pnpm --filter @trazo/server exec tsx src/main.ts',
+      command: 'npm exec -w @trazo/server -- tsx src/main.ts',
       url: `http://127.0.0.1:${API_PORT}/readyz`,
       reuseExistingServer: !CI,
       timeout: 60_000,
@@ -55,7 +55,7 @@ export default defineConfig({
     },
     {
       // The production bundle, served by `vite preview` (same proxy as `vite dev`).
-      command: `pnpm exec vite build --logLevel warn && pnpm exec vite preview --port ${WEB_PORT} --strictPort`,
+      command: `npx vite build --logLevel warn && npx vite preview --port ${WEB_PORT} --strictPort`,
       url: WEB_URL,
       reuseExistingServer: !CI,
       timeout: 120_000,

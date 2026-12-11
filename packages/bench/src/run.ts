@@ -1,8 +1,8 @@
 /**
  * Engine and sync benchmarks (TZ-27, docs/PLAN.md §11).
  *
- *   pnpm bench                     prints a table
- *   pnpm bench --json out.json     also writes the results (see compare.ts)
+ *   npm run bench                     prints a table
+ *   npm run bench -- --json out.json  also writes the results (see compare.ts)
  *
  * Every case runs several times after a warm-up and the best time is kept:
  * on shared machines (CI) the minimum is much steadier than the median.

@@ -31,14 +31,13 @@ jobs:
       DATABASE_URL: postgres://trazo:trazo@localhost:5432/trazo_test
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm build
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
 
   release:
     name: Publish the GitHub Release

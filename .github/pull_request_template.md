@@ -14,7 +14,7 @@ Plan: docs/PLAN.md §
 ## Checklist
 
 - [ ] Backlog acceptance criteria met
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` pass
+- [ ] `npm run lint`, `npm run typecheck`, `npm test` pass
 - [ ] Merge behaviour changes update `docs/MERGE_RULES.md` + intention test
 - [ ] Protocol changes update `docs/PROTOCOL.md` (and the protocol version if breaking)
 - [ ] Architecture-level decision recorded as an ADR

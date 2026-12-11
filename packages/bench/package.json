@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@trazo/crdt": "workspace:*",
-    "@trazo/protocol": "workspace:*"
+    "@trazo/crdt": "0.0.0",
+    "@trazo/protocol": "0.0.0"
   },
   "devDependencies": {
     "tsx": "^4.23.15"

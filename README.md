@@ -30,7 +30,7 @@ Correctness is checked by a **network simulator**: many replicas, thousands of r
 
 ## Performance
 
-Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm bench:render` (Playwright, headless Chromium) on a 4-vCPU Linux container with Node 22. CI runs both on every push: the engine benchmarks fail on a regression over 20 % against the previous commit (best of two interleaved rounds on the same runner), the render benchmark below 30 fps.
+Measured with `npm run bench` (engine and sync path, best of 9 runs) and `npm run bench:render` (Playwright, headless Chromium) on a 4-vCPU Linux container with Node 22. CI runs both on every push: the engine benchmarks fail on a regression over 20 % against the previous commit (best of two interleaved rounds on the same runner), the render benchmark below 30 fps.
 
 | Benchmark                                                             | Target   | Measured                 |
 | --------------------------------------------------------------------- | -------- | ------------------------ |
@@ -45,11 +45,11 @@ Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm benc
 
 ## Mutation testing
 
-`pnpm --filter @trazo/crdt mutation` runs [Stryker](https://stryker-mutator.io) on the engine: it changes the code in small ways (flips a comparison, drops a statement…) and checks that some test fails each time. Mutation score: **82.6 %** (1 582 of 1 915 mutants killed or timed out; nightly run of 2026-12-10). It runs nightly and fails under 70 %; the HTML report is kept as an artifact.
+`npm run mutation -w @trazo/crdt` runs [Stryker](https://stryker-mutator.io) on the engine: it changes the code in small ways (flips a comparison, drops a statement…) and checks that some test fails each time. Mutation score: **82.6 %** (1 582 of 1 915 mutants killed or timed out; nightly run of 2026-12-10). It runs nightly and fails under 70 %; the HTML report is kept as an artifact.
 
 ## Stack
 
-TypeScript monorepo (pnpm workspaces) · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.
+TypeScript monorepo (npm workspaces) · `packages/crdt` (zero deps) · `ws` + Fastify + PostgreSQL · React + Vite (SVG renderer) · vitest + fast-check + Playwright.
 
 ```
 packages/crdt       merge rules, Doc, materialize
@@ -62,16 +62,17 @@ apps/web            whiteboard UI
 
 ## Development
 
-Requires Node 22 LTS, pnpm 10 (`corepack enable`) and PostgreSQL ≥ 15 (or Docker).
+Requires Node 22 LTS (npm comes with it). `npm ci` and `npm test` need nothing else and no network after the install; PostgreSQL ≥ 15 (or Docker) is only needed to run the server, its database tests and the end-to-end tests.
 
 ```bash
-pnpm install
+npm ci
+npm test               # unit, property and convergence tests; database tests skip without a DB
 cp apps/server/.env.example apps/server/.env
-pnpm db:migrate
-pnpm dev
-pnpm test              # unit, property and convergence tests
-pnpm test:e2e          # Playwright, two browsers per test
-pnpm bench
+npm run db:migrate
+npm run dev
+DATABASE_URL=postgres://trazo:trazo@localhost:5432/trazo npm test   # also the database tests
+npm run test:e2e       # Playwright, two browsers per test (needs Postgres)
+npm run bench
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -89,7 +90,7 @@ See [docs/RUNBOOK.md](docs/RUNBOOK.md) (Vercel + Render + Supabase, ADR 0006).
 - [docs/adr/](docs/adr/) — architecture decisions.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — commands, conventions and releases.
 
-`pnpm demo` (in `apps/web`) records the GIF above.
+`npm run demo -w @trazo/web` records the GIF above.
 
 ## License
 
