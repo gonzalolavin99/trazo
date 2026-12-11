@@ -12,7 +12,7 @@ const { app } = await createServer(
     db,
     env,
     logger: { level: env.LOG_LEVEL },
-    trustProxy: env.TRUST_PROXY,
+    trustProxy: env.TRUST_PROXY ? (env.TRUST_PROXY_HOPS ?? true) : false,
     hsts: env.NODE_ENV === 'production',
     metricsAccess: env.METRICS_TOKEN
       ? { token: env.METRICS_TOKEN }
@@ -26,7 +26,7 @@ const { app } = await createServer(
   },
   {
     rates: env.RATE_LIMIT_ENABLED ? DEFAULT_CONNECTION_RATES : false,
-    maxConnectionsPerIp: env.WS_MAX_CONNECTIONS_PER_IP,
+    maxConnectionsPerIp: env.RATE_LIMIT_ENABLED ? env.WS_MAX_CONNECTIONS_PER_IP : Infinity,
     retention: env.BOARD_RETENTION_DAYS > 0 && {
       inactiveMs: env.BOARD_RETENTION_DAYS * DAY_MS,
       intervalMs: 6 * 60 * 60 * 1000,

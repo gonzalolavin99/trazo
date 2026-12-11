@@ -25,7 +25,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Role } from '../boards';
 import { authorize, deleteInactiveBoards, touchBoard } from '../boards';
 import type { Db } from '../db';
-import type { ConnectionRates } from '../limits';
+import type { ConnectionRates, TrustProxy } from '../limits';
 import { ConnectionCounter, DEFAULT_CONNECTION_RATES, TokenBucket, clientIp } from '../limits';
 import { Metrics } from '../metrics';
 import type { Rejection } from './room';
@@ -54,7 +54,7 @@ export interface SyncOptions {
   /** Concurrent WebSocket connections allowed from one client IP. */
   readonly maxConnectionsPerIp?: number;
   /** Behind a reverse proxy: the client IP is the first `X-Forwarded-For` entry. */
-  readonly trustProxy?: boolean;
+  readonly trustProxy?: TrustProxy;
   /** Where to count connections, ops, latencies and errors (PLAN §15.3). */
   readonly metrics?: Metrics;
   /** Deletion of boards nobody opened for a while (PLAN §10); `false` turns it off. */

@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { authorize, createBoard, deleteBoard, rotateTokens } from '../boards';
 import type { Db } from '../db';
 import type { Env } from '../env';
-import type { Rate } from '../limits';
+import type { Rate, TrustProxy } from '../limits';
 import { KeyedLimiter } from '../limits';
 import type { Metrics } from '../metrics';
 
@@ -20,7 +20,7 @@ export interface AppDeps {
   readonly env: Pick<Env, 'ALLOWED_ORIGINS' | 'PUBLIC_WEB_URL'>;
   readonly logger?: FastifyServerOptions['logger'];
   /** Trust X-Forwarded-* from the hosting proxy (client IPs for logs and limits). */
-  readonly trustProxy?: boolean;
+  readonly trustProxy?: TrustProxy;
   /** Board creations allowed per client IP (PLAN §10); `false` turns the limit off. */
   readonly boardCreation?: Rate | false;
   /** Send `Strict-Transport-Security` (only behind HTTPS, i.e. in production). */
@@ -118,7 +118,12 @@ export async function buildApp({
             redact: ['req.headers.authorization', 'req.headers.cookie'],
           },
     bodyLimit: 16 * 1024,
-    trustProxy,
+    // A hop count as a trust function (Fastify's types omit numbers): trust the
+    // first n hops from the socket, as clientIp() does for WebSockets.
+    trustProxy:
+      typeof trustProxy === 'number'
+        ? (_addr: string, hop: number) => hop < trustProxy
+        : trustProxy,
   });
 
   await app.register(cors, {

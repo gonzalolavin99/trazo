@@ -4,7 +4,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createBoard } from '../src/boards';
 import { buildApp } from '../src/http/app';
 import type { ConnectionRates } from '../src/limits';
-import { ConnectionCounter, KeyedLimiter, TokenBucket } from '../src/limits';
+import type { IncomingMessage } from 'node:http';
+import { LIMITS } from '@trazo/protocol';
+import {
+  ConnectionCounter,
+  DEFAULT_CONNECTION_RATES,
+  KeyedLimiter,
+  TokenBucket,
+  clientIp,
+} from '../src/limits';
 import type { TrazoServer } from '../src/server';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
@@ -43,6 +51,34 @@ describe('KeyedLimiter', () => {
     // At capacity: full (idle) buckets are dropped first, then the oldest.
     expect(l.take('c', 60_000)).toBe(true);
     expect(l.size).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('clientIp', () => {
+  const req = (xff?: string) =>
+    ({
+      headers: xff === undefined ? {} : { 'x-forwarded-for': xff },
+      socket: { remoteAddress: '10.0.0.9' },
+    }) as unknown as IncomingMessage;
+
+  it('trusts no header, the n-th entry from the right, or (forgeable) the first one', () => {
+    expect(clientIp(req('6.6.6.6, 1.2.3.4'), false)).toBe('10.0.0.9');
+    // One proxy: it appended the real client on the right; the client wrote the rest.
+    expect(clientIp(req('6.6.6.6, 1.2.3.4'), 1)).toBe('1.2.3.4');
+    expect(clientIp(req('6.6.6.6, 1.2.3.4, 172.16.0.1'), 2)).toBe('1.2.3.4');
+    expect(clientIp(req('1.2.3.4'), 3)).toBe('1.2.3.4');
+    expect(clientIp(req('6.6.6.6, 1.2.3.4'), true)).toBe('6.6.6.6');
+    expect(clientIp(req(), 1)).toBe('10.0.0.9');
+  });
+});
+
+describe('default connection rates', () => {
+  it('let a full message through within the allowed delay, even with the burst spent', () => {
+    const { ops, bytes, messages, maxDelayMs } = DEFAULT_CONNECTION_RATES;
+    expect((LIMITS.maxOpsPerMessage / ops.perSecond) * 1000).toBeLessThan(maxDelayMs);
+    expect((LIMITS.maxMessageBytes / bytes.perSecond) * 1000).toBeLessThan(maxDelayMs);
+    expect((1 / messages.perSecond) * 1000).toBeLessThan(maxDelayMs);
+    expect(ops.burst).toBeGreaterThanOrEqual(LIMITS.maxOpsPerMessage);
   });
 });
 
@@ -226,6 +262,27 @@ describe('HTTP limits and headers', () => {
     expect((await create('1.1.1.1')).statusCode).toBe(201);
     expect((await create('1.1.1.1')).statusCode).toBe(429);
     expect((await create('2.2.2.2')).statusCode).toBe(201);
+    await app.close();
+  });
+
+  it('with a hop count, the client is the right-most forwarded address', async () => {
+    const app = await buildApp({
+      db: t.db,
+      env,
+      trustProxy: 1,
+      boardCreation: { perSecond: 1 / 60, burst: 1 },
+    });
+    const create = (forwarded: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/boards',
+        payload: {},
+        headers: { 'x-forwarded-for': forwarded },
+      });
+    expect((await create('9.9.9.1, 1.1.1.1')).statusCode).toBe(201);
+    // A forged left-most entry does not make a new client.
+    expect((await create('9.9.9.2, 1.1.1.1')).statusCode).toBe(429);
+    expect((await create('9.9.9.2, 2.2.2.2')).statusCode).toBe(201);
     await app.close();
   });
 

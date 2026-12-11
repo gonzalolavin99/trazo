@@ -52,6 +52,12 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    /**
+     * How many proxies sit in front of the server (with TRUST_PROXY): the
+     * client IP is that many X-Forwarded-For entries from the right. Unset:
+     * the left-most entry, which clients can forge (per-IP limits leak).
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(1).max(10).optional(),
     /** Per-connection and per-IP rate limits (PLAN §10); `false` disables them. */
     RATE_LIMIT_ENABLED: z
       .enum(['true', 'false'])

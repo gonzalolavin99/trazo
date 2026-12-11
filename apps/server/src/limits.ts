@@ -121,17 +121,29 @@ export class ConnectionCounter {
 }
 
 /**
- * The client address of a request. Behind a trusted proxy this is the first
- * `X-Forwarded-For` entry, the same rule Fastify applies to HTTP requests
- * (`trustProxy: true`), so HTTP and WebSocket limits agree.
+ * Which proxies to trust for the client address (the same setting is given to
+ * Fastify, so HTTP and WebSocket limits agree):
+ * - `false`: none, the socket's peer is the client;
+ * - a number n: n proxies in front of the server; the client is the n-th
+ *   `X-Forwarded-For` entry from the right (entries further left are written
+ *   by the client and can be anything);
+ * - `true`: any; the left-most entry, which a client can forge (avoid it).
  */
-export function clientIp(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const header = req.headers['x-forwarded-for'];
-    const first = (Array.isArray(header) ? header[0] : header)?.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return req.socket.remoteAddress ?? 'unknown';
+export type TrustProxy = boolean | number;
+
+/** The client address of a request, by the {@link TrustProxy} rule. */
+export function clientIp(req: IncomingMessage, trustProxy: TrustProxy): string {
+  const peer = req.socket.remoteAddress ?? 'unknown';
+  if (trustProxy === false || trustProxy === 0) return peer;
+  const header = req.headers['x-forwarded-for'];
+  const entries = (Array.isArray(header) ? header.join(',') : (header ?? ''))
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (entries.length === 0) return peer;
+  if (trustProxy === true) return entries[0] as string;
+  // n trusted proxies: the socket peer is the last one, the n-1 before it appended entries.
+  return entries[Math.max(0, entries.length - trustProxy)] as string;
 }
 
 /** Per-connection limits of the sync endpoint. */
@@ -154,6 +166,8 @@ export interface ConnectionRates {
 export const DEFAULT_CONNECTION_RATES: ConnectionRates = {
   messages: { perSecond: 60, burst: 300 },
   bytes: { perSecond: 1_000_000, burst: 4_000_000 },
-  ops: { perSecond: 2_000, burst: 20_000 },
+  // One full ops message (LIMITS.maxOpsPerMessage) must cost less than maxDelayMs,
+  // or a long offline backlog would be refused once the burst is spent.
+  ops: { perSecond: 5_000, burst: 20_000 },
   maxDelayMs: 2_000,
 };

@@ -33,6 +33,17 @@ describe('env', () => {
     ).toEqual(['https://app.test']);
   });
 
+  it('parses the number of trusted proxies', () => {
+    expect(loadEnv({ DATABASE_URL: 'postgres://h/db' }).TRUST_PROXY_HOPS).toBeUndefined();
+    expect(
+      loadEnv({ DATABASE_URL: 'postgres://h/db', TRUST_PROXY: 'true', TRUST_PROXY_HOPS: '2' })
+        .TRUST_PROXY_HOPS,
+    ).toBe(2);
+    expect(() => loadEnv({ DATABASE_URL: 'postgres://h/db', TRUST_PROXY_HOPS: '0' })).toThrow(
+      /TRUST_PROXY_HOPS/,
+    );
+  });
+
   it('validates the metrics token', () => {
     expect(loadEnv({ DATABASE_URL: 'postgres://h/db' }).METRICS_TOKEN).toBeUndefined();
     const token = 'a'.repeat(24);
