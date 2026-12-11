@@ -1,6 +1,6 @@
 # Handoff for the next work session
 
-Status as of TZ-28 (the whole backlog) (see the status line at the top of `docs/PLAN.md`).
+Status: backlog done and deployed to production (see the status line at the top of `docs/PLAN.md`).
 
 ## Owner's standing rules
 
@@ -11,23 +11,26 @@ Status as of TZ-28 (the whole backlog) (see the status line at the top of `docs/
 - Never ask for secrets in chat: the owner types them into the Render/Vercel/Supabase dashboards.
 - Every report to the owner ends by restating what is still pending on their side (below).
 
+## Production (live since 2026-12-11)
+
+- Web: https://trazo-rho-five.vercel.app (Vercel project `trazo`, root `apps/web`, `VITE_API_URL` / `VITE_SYNC_URL` set for Production and Preview).
+- Sync server: https://trazo-sync.onrender.com (Render `trazo-sync`, `srv-dce3hrm7bikc73fln7g0`, region ohio, free plan: sleeps after ~15 min idle, ~50 s cold start).
+- Database: Supabase project `trazo` (ref `ngjpdlmcdstdvubhqbld`, us-east-2), Session pooler, Data API off. The password is only in Render's `DATABASE_URL` (and the owner's password manager).
+- Checked end to end by the owner: board creation, edit link in a second browser, shapes, text and notes in sync; no warnings in the Render logs.
+- Branch previews cannot create boards: `ALLOWED_ORIGINS` lists only the production domains.
+
 ## Pending on the owner's side
 
-The web app is live at https://trazo-rho-five.vercel.app, but it has no sync server yet:
-
-1. Supabase: copy the **Connect → Session pooler** connection string.
-2. Render: **New → Blueprint** → repo `trazo` → paste it into `DATABASE_URL` → **Apply** (`render.yaml` sets the rest).
-3. Send the resulting `https://<service>.onrender.com` URL.
-
-Once the URL arrives: set `VITE_API_URL=https://<service>.onrender.com` and `VITE_SYNC_URL=wss://<service>.onrender.com/ws` in the Vercel project `trazo` (Production and Preview), redeploy, and test two browsers end to end (`docs/RUNBOOK.md`).
+1. Push the first release tag from their machine (this environment cannot push tags): `git tag -a v0.10.0 -m v0.10.0 && git push origin v0.10.0`.
+2. Optional: rotate the database password (it went through the chat) and update `DATABASE_URL` in Render; set `METRICS_TOKEN` in Render to turn on `/metrics`.
 
 ## Done
 
-TZ-01…31, TZ-33…38 (the whole §13 backlog); TZ-32 partly done (Docker image, Render blueprint and Vercel web are in place; it waits on the steps above). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
+TZ-01…38 (the whole §13 backlog, TZ-32 included: deployed). Merge rules MR-01…14 are in `docs/MERGE_RULES.md`.
 
 ## Next, in order
 
-- The backlog is done, plus Spanish UI, Fugue text (protocol 2) and the fixes from a code review of the whole session. What remains: the sync server's first deploy (owner's steps above) and an end-to-end check in production, including choosing `TRUST_PROXY_HOPS` from the logs (RUNBOOK); the first release tag (owner chooses the version, CONTRIBUTING § Releases); then the "Later ideas" of PLAN §13 (e.g. Fugue-style text, a compact wire format, horizontal scaling per ADR 0004).
+- The backlog is done, plus Spanish UI, Fugue text (protocol 2) and the fixes from a code review of the whole session. What remains: choosing `TRUST_PROXY_HOPS` (RUNBOOK; the logs only show the resolved IP, which with the left-most entry is correct for the owner's requests); the first release tag (owner chooses the version, CONTRIBUTING § Releases); then the "Later ideas" of PLAN §13 (e.g. Fugue-style text, a compact wire format, horizontal scaling per ADR 0004).
 
 ## Local setup and checks
 

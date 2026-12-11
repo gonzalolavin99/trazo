@@ -4,7 +4,7 @@ Real-time **collaborative whiteboard** that keeps working **offline** and merges
 
 ![Two people on one board: shapes, a sticky note typed live, an arrow that follows the note, and an edit made offline that syncs when the connection is back](docs/demo.gif)
 
-> **Status:** feature-complete for v1 and tested end to end. The web app is deployed on Vercel; the sync server (Render + Supabase) is waiting for its first deploy ([RUNBOOK](docs/RUNBOOK.md)).
+> **Status:** feature-complete for v1 and live: **https://trazo-rho-five.vercel.app** (web on Vercel, sync server on Render, Postgres on Supabase; [RUNBOOK](docs/RUNBOOK.md)). The free server sleeps when idle, so the first request can take ~50 s.
 
 ## Features
 
