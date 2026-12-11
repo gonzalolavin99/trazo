@@ -45,7 +45,7 @@ Measured with `pnpm bench` (engine and sync path, best of 9 runs) and `pnpm benc
 
 ## Mutation testing
 
-`pnpm --filter @trazo/crdt mutation` runs [Stryker](https://stryker-mutator.io) on the engine: it changes the code in small ways (flips a comparison, drops a statement…) and checks that some test fails each time. Mutation score: **81.9 %** (1 463 of 1 809 mutants killed or timed out; 2026-12-10). It runs nightly and fails under 70 %; the HTML report is kept as an artifact.
+`pnpm --filter @trazo/crdt mutation` runs [Stryker](https://stryker-mutator.io) on the engine: it changes the code in small ways (flips a comparison, drops a statement…) and checks that some test fails each time. Mutation score: **82.6 %** (1 582 of 1 915 mutants killed or timed out; nightly run of 2026-12-10). It runs nightly and fails under 70 %; the HTML report is kept as an artifact.
 
 ## Stack
 
