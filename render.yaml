@@ -7,7 +7,7 @@ services:
     dockerfilePath: ./infra/server.Dockerfile
     dockerContext: .
     plan: free
-    region: oregon
+    region: ohio # next to the Supabase database (us-east-2)
     branch: main
     autoDeploy: true
     healthCheckPath: /readyz

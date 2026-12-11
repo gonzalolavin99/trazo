@@ -9,7 +9,7 @@ browser ──https──> Vercel (static web, apps/web)
 
 ## First-time setup
 
-1. **Supabase**: create a project (region close to Render's `oregon`, e.g. _West US_). In _Connect → Session pooler_ copy the URI (`postgres://postgres.<ref>:<password>@aws-…pooler.supabase.com:5432/postgres`).
+1. **Supabase**: create a project in the region next to Render's (`render.yaml` uses `ohio`, next to Supabase _us-east-2_), and turn off its Data API (trazo does not use it; with it on, new tables are exposed to the public key). In _Connect → Session pooler_ copy the URI (`postgres://postgres.<ref>:<password>@aws-…pooler.supabase.com:5432/postgres`).
 2. **Render**: _New → Blueprint_ → repository `trazo` → it reads `render.yaml`. Paste the URI into `DATABASE_URL` → _Apply_. Migrations run on boot. Check `https://<service>.onrender.com/readyz`.
 3. **Vercel**: project `trazo` (root `apps/web`) is linked to GitHub. Set `VITE_API_URL=https://<service>.onrender.com` and `VITE_SYNC_URL=wss://<service>.onrender.com/ws` for Production and Preview, then redeploy.
 4. **Render env**: `ALLOWED_ORIGINS` must list the Vercel production domain (comma-separated); `PUBLIC_WEB_URL` is the domain used in share links.
