@@ -7,7 +7,7 @@ import type { TrazoServer } from '../src/server';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 const ORIGIN = 'http://localhost:5173';
 const DAY = 86_400_000;
@@ -16,6 +16,7 @@ let server: TrazoServer;
 let url: string;
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
   server = await createServer(
     { db: t.db, env: { ALLOWED_ORIGINS: [ORIGIN], PUBLIC_WEB_URL: ORIGIN } },
@@ -25,6 +26,7 @@ beforeAll(async () => {
   url = `ws://127.0.0.1:${String((server.app.server.address() as AddressInfo).port)}/ws`;
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await server.app.close();
   await t.drop();
 });
@@ -44,7 +46,7 @@ const api = (method: 'GET' | 'POST' | 'DELETE', path: string, token?: string) =>
     ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }),
   });
 
-describe('rotating the links', () => {
+describe.skipIf(!hasTestDb)('rotating the links', () => {
   it('replaces both tokens, refuses viewers and disconnects everyone on the board', async () => {
     const b = await createBoard(t.db, 'rotate');
     const editor = await join('ed', b.id, b.editToken);
@@ -81,7 +83,7 @@ describe('rotating the links', () => {
   });
 });
 
-describe('deleting a board', () => {
+describe.skipIf(!hasTestDb)('deleting a board', () => {
   it('needs the edit link, removes everything and disconnects everyone', async () => {
     const b = await createBoard(t.db, 'delete');
     const editor = await join('ed', b.id, b.editToken);
@@ -105,7 +107,7 @@ describe('deleting a board', () => {
   });
 });
 
-describe('retention', () => {
+describe.skipIf(!hasTestDb)('retention', () => {
   const age = async (id: string, days: number) => {
     await t.db
       .updateTable('boards')

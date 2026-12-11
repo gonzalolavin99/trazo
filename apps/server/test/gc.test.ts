@@ -7,7 +7,7 @@ import { Room, stableVv } from '../src/sync/room';
 import { DEFAULT_GC } from '../src/sync/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 const DAY = 24 * 60 * 60 * 1000;
 let t: TestDb;
@@ -18,6 +18,7 @@ let clock = Date.now();
 const clients: TestClient[] = [];
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
   server = await createServer(
     { db: t.db, env: { ALLOWED_ORIGINS: [], PUBLIC_WEB_URL: 'http://localhost' } },
@@ -31,6 +32,7 @@ afterEach(() => {
   clock = Date.now();
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await server.app.close();
   await t.drop();
 });
@@ -61,7 +63,7 @@ const ack = (c: TestClient) => {
   c.send({ type: 'ack', vv: c.doc.vv });
 };
 
-describe('tombstone GC (MR-14)', () => {
+describe.skipIf(!hasTestDb)('tombstone GC (MR-14)', () => {
   it('computes the stable version vector over live replicas, capped by the server', () => {
     expect(stableVv([{ a: 3, b: 1 }, { a: 2 }], { a: 5, b: 4, c: 1 })).toEqual({
       a: 2,

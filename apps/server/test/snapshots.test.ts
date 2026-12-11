@@ -10,17 +10,19 @@ import { Room } from '../src/sync/room';
 import { insertOps, saveSnapshot } from '../src/sync/store';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 let t: TestDb;
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await t.drop();
 });
 
-describe('room snapshots', () => {
+describe.skipIf(!hasTestDb)('room snapshots', () => {
   it('loading from a snapshot plus later ops equals a full replay', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -49,7 +51,7 @@ describe('room snapshots', () => {
   });
 });
 
-describe('snapshots over the wire', () => {
+describe.skipIf(!hasTestDb)('snapshots over the wire', () => {
   let server: TrazoServer;
   let url: string;
   const start = async () => {

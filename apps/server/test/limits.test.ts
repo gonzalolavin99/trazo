@@ -17,7 +17,7 @@ import type { TrazoServer } from '../src/server';
 import { createServer } from '../src/server';
 import { TestClient } from './client';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 const ORIGIN = 'http://localhost:5173';
 const env = { ALLOWED_ORIGINS: [ORIGIN], PUBLIC_WEB_URL: ORIGIN };
@@ -96,13 +96,15 @@ describe('ConnectionCounter', () => {
 
 let t: TestDb;
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await t.drop();
 });
 
-describe('sync endpoint limits', () => {
+describe.skipIf(!hasTestDb)('sync endpoint limits', () => {
   let server: TrazoServer | undefined;
   let url = '';
   const clients: TestClient[] = [];
@@ -226,7 +228,7 @@ describe('sync endpoint limits', () => {
   });
 });
 
-describe('HTTP limits and headers', () => {
+describe.skipIf(!hasTestDb)('HTTP limits and headers', () => {
   it('limits board creation per client address with 429 and Retry-After', async () => {
     const app = await buildApp({
       db: t.db,

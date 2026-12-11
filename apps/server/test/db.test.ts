@@ -1,12 +1,20 @@
 import { sql } from 'kysely';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrateToLatest } from '../src/db';
-import { createTestDb } from './db';
+import type { TestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
-const t = await createTestDb({ migrate: false });
-afterAll(() => t.drop());
+let t: TestDb;
+beforeAll(async () => {
+  if (!hasTestDb) return;
+  t = await createTestDb({ migrate: false });
+});
+afterAll(async () => {
+  if (!hasTestDb) return;
+  await t.drop();
+});
 
-describe('migrations', () => {
+describe.skipIf(!hasTestDb)('migrations', () => {
   it('apply from an empty database and are idempotent', async () => {
     expect(await migrateToLatest(t.db)).toEqual([
       '0001_init',

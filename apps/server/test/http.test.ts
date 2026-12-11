@@ -2,17 +2,19 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/http/app';
 import type { TestDb } from './db';
-import { createTestDb } from './db';
+import { createTestDb, hasTestDb } from './db';
 
 let t: TestDb;
 let app: FastifyInstance;
 const ORIGIN = 'http://localhost:5173';
 
 beforeAll(async () => {
+  if (!hasTestDb) return;
   t = await createTestDb();
   app = await buildApp({ db: t.db, env: { ALLOWED_ORIGINS: [ORIGIN], PUBLIC_WEB_URL: ORIGIN } });
 });
 afterAll(async () => {
+  if (!hasTestDb) return;
   await app.close();
   await t.drop();
 });
@@ -43,7 +45,7 @@ const get = (id: string, token?: string) =>
     headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
   });
 
-describe('boards API', () => {
+describe.skipIf(!hasTestDb)('boards API', () => {
   it('creates a board with edit and view links (tokens in the fragment)', async () => {
     const board = await create('  Sprint planning ');
     expect(board.title).toBe('Sprint planning');
@@ -111,7 +113,7 @@ describe('boards API', () => {
   });
 });
 
-describe('cross-cutting', () => {
+describe.skipIf(!hasTestDb)('cross-cutting', () => {
   it('reports health and readiness', async () => {
     expect((await app.inject({ method: 'GET', url: '/healthz' })).json()).toEqual({ status: 'ok' });
     expect((await app.inject({ method: 'GET', url: '/readyz' })).json()).toEqual({ status: 'ok' });
