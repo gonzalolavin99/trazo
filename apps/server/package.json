@@ -15,7 +15,7 @@
     "@fastify/cors": "^11.4.3",
     "@trazo/crdt": "0.0.0",
     "@trazo/protocol": "0.0.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
     "prom-client": "15.1.3",
