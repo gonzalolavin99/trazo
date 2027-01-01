@@ -41,7 +41,7 @@ jobs:
         run: npm run mutation -w @trazo/crdt
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mutation-report
           path: packages/crdt/reports/mutation/
